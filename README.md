@@ -1,9 +1,12 @@
 # Konsultbeläggning (MVP)
 
 Enkel app för att se och justera konsulters beläggning vecka för vecka:
-beläggningsmatris med konfliktstatus, sidopanel för att ändra allokeringar och en bänkvy.
+beläggningsmatris med konfliktstatus, sidopanel för att ändra allokeringar, en bänkvy
+och projekt med egen flik där man ser allokeringen per projekt.
 
 ![Matris och sidopanel](docs/screenshots/matris-och-sidopanel.png)
+
+![Allokering utifrån projekt](docs/screenshots/projektvy.png)
 
 ## Kör appen
 
@@ -15,6 +18,7 @@ npm start
 ```
 
 Öppna http://localhost:3001. Databasen skapas med demodata i `data/app.db` första gången.
+En databas från en äldre version uppgraderas automatiskt när servern startar.
 
 I Windows PowerShell: skriv `npm.cmd` i stället för `npm` om skript är spärrade.
 

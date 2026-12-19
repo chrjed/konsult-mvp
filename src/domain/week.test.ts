@@ -50,3 +50,29 @@ describe('addWeeks / weekRange', () => {
     expect(['2027-02', '2026-53', '2027-01'].sort(compareWeeks)).toEqual(['2026-53', '2027-01', '2027-02']);
   });
 });
+
+describe('datum', () => {
+  it('isValidDate avvisar fel format och datum som inte finns', async () => {
+    const { isValidDate } = await import('./week.ts');
+    expect(isValidDate('2027-02-28')).toBe(true);
+    expect(isValidDate('2028-02-29')).toBe(true);
+    for (const bad of ['2027-02-29', '2027-13-01', '2027-2-1', '27-01-01', '', '2027-01-01T00:00']) {
+      expect(isValidDate(bad)).toBe(false);
+    }
+  });
+
+  it('weekOfIsoDate, weekBounds och weeksBetween', async () => {
+    const { weekOfIsoDate, weekBounds, weeksBetween } = await import('./week.ts');
+    expect(weekOfIsoDate('2027-01-03')).toBe('2026-53');
+    expect(weekOfIsoDate('2027-01-04')).toBe('2027-01');
+    expect(weekBounds('2027-01')).toEqual({ monday: '2027-01-04', sunday: '2027-01-10' });
+    expect(weekBounds('2026-53')).toEqual({ monday: '2026-12-28', sunday: '2027-01-03' });
+    expect(weeksBetween('2026-52', '2027-01')).toEqual(['2026-52', '2026-53', '2027-01']);
+    expect(weeksBetween('2027-02', '2027-01')).toEqual([]);
+  });
+
+  it('localIsoDate använder lokal tid', async () => {
+    const { localIsoDate } = await import('./week.ts');
+    expect(localIsoDate(new Date(2027, 0, 5, 23, 30))).toBe('2027-01-05');
+  });
+});

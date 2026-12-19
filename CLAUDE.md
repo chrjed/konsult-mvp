@@ -9,14 +9,12 @@ och för att hitta överbeläggningar och ledig kapacitet.
 - Ingen frånvaro (semester, sjukdom, föräldraledighet).
 - Ingen fakturering, inga timpriser, ingen tidrapportering.
 - Inga fler entiteter än de tre nedan. Roll och skills är fält på konsulten,
-  inte egna tabeller. Uppdrag har inga datum: perioden följer av allokeringarna.
+  inte egna tabeller.
 - Ingen kalender på dagnivå. Minsta tidsenhet är en ISO-vecka.
 
 Fråga innan du lägger till något utanför detta.
 
-## Stack (ANTAGANDE, ej bekräftat)
-
-> Användaren lämnade stacken som platshållare. Följande är antaget tills det bekräftas.
+## Stack
 
 - TypeScript överallt, `strict: true`.
 - Klient: React + Vite.
@@ -48,25 +46,34 @@ src/
     capacity.test.ts  enhetstester
     week.ts           ISO-veckor: parseWeek, addWeeks, weekRange, weekOfDate, weeksInYear
     week.test.ts      enhetstester
-tests/
-  seed.test.ts        facit: seed-datan ska ge matrisen och bänkvyn i denna fil
+    week.ts           även datum: isValidDate, weekOfIsoDate, weekBounds, weeksBetween
+    projects.ts       projekt: validateProject, projectPhase, isWeekInProject,
+                      allocationsOutside, projectStats, projectAllocationView
     filter.ts         filter på roll/skill, listor för UI, standardvecka
   server/
-    db.ts             öppna/seeda databasen, läsa allt, sätta en allokering
+    db.ts             öppna/seeda/uppgradera databasen, läsa allt, allokeringar, projekt-CRUD
     app.ts            Fastify-rutter (se API nedan)
     static.ts         serverar dist/ (den byggda klienten)
     index.ts          startar servern på port 3001, med klienten om dist/ finns
   client/             React + Vite (port 5173, proxar /api/ till 3001)
-    App.tsx           flikar, filter, veckonavigering, state
+    App.tsx           flikar (Beläggning, Bänk, Projekt), filter, veckonavigering, state
     Matrix.tsx        beläggningsmatris konsult x vecka
-    SidePanel.tsx     justera allokeringar för en cell, med förhandsvisning av status
+    SidePanel.tsx     en konsults vecka: allokeringar per projekt, lägg till via projektlista
     Bench.tsx         bänkvy
+    Projects.tsx      projektlista
+    ProjectDetail.tsx allokering utifrån projekt: konsult x vecka för ett projekt
+    ProjectForm.tsx   skapa, redigera och ta bort projekt
+tests/
+  seed.test.ts        facit: seed-datan ska ge matrisen och bänkvyn i denna fil
+  fixtures/           databas i schemaversion 0, för test av uppgraderingen
+scripts/
+  gen_seed.py         genererar db/seed.sql
 ```
 
 Principer:
 
 - **All affärslogik ligger i `src/domain/`** och är rena funktioner: indata är
-  arrayer av `Consultant`, `Assignment`, `Allocation`, utdata är vanliga objekt.
+  arrayer av `Consultant`, `Project`, `Allocation`, utdata är vanliga objekt.
   Ingen databas, ingen klocka, ingen I/O. "Nuvarande vecka" skickas in som argument.
 - Servern läser och skriver rader, inget mer. Status beräknas aldrig i SQL.
 - Klienten anropar domänmodulen för att räkna fram matrisen, så att samma regler
@@ -79,8 +86,21 @@ Se `db/schema.sql` och `src/domain/types.ts`.
 | Entitet | Fält | Regler |
 |---|---|---|
 | Consultant | id, name, role, skills, capacity_pct | `skills` är en JSON-array av strängar. `capacity_pct` 0–100 (t.ex. 80 för deltid). |
-| Assignment | id, name, status | `status` är `planned` eller `confirmed`. |
-| Allocation | id, consultant_id, assignment_id, week, allocation_pct | `week` = `YYYY-WW`. `allocation_pct` 1–100. Unik per (konsult, uppdrag, vecka). |
+| Project | id, name, status, start_date, end_date, description | `name` obligatoriskt, 1–100 tecken. `status` är `planned` (preliminärt) eller `confirmed` (bekräftat). Datum `YYYY-MM-DD`, båda obligatoriska, `end_date >= start_date`. `description` valfri, högst 2000 tecken. |
+| Allocation | id, consultant_id, project_id, week, allocation_pct | `week` = `YYYY-WW`, måste ligga inom projektets period. `allocation_pct` 1–100. Unik per (konsult, projekt, vecka). |
+
+Begrepp: ett **projekt** är själva arbetet. En **allokering** är en konsults koppling
+till ett projekt en viss vecka, alltså hur stor del av veckan som går till projektet.
+I koden hette projekt tidigare `Assignment` (uppdrag); schemaversion 1 bytte namn.
+
+### Schemaversion och uppgradering
+
+- `PRAGMA user_version` håller schemaversionen. Nuvarande: 1 (`SCHEMA_VERSION` i `db.ts`).
+- En befintlig databas uppgraderas automatiskt i `openDb` (`migrate`). Version 0 → 1:
+  `assignment` blir `project`. Start- och slutdatum sätts till måndagen i första och
+  söndagen i sista veckan med allokeringar (innevarande vecka om projektet saknar allokeringar).
+- Ändras schemat igen: höj versionen, lägg till ett steg i `migrate` och ett test med en
+  fixture i `tests/fixtures/`.
 
 ## Domänregler
 
@@ -94,18 +114,35 @@ Se `db/schema.sql` och `src/domain/types.ts`.
 
 ### Allokering
 
-- En allokering betyder "konsulten lägger X % av en heltidsvecka på uppdraget den veckan".
+- En allokering betyder "konsulten lägger X % av en heltidsvecka på projektet den veckan".
 - 0 % sparas inte. Sätts en allokering till 0 tas raden bort.
-- Samma konsult kan ha flera uppdrag samma vecka (en rad per uppdrag).
-- En allokering ärver status från sitt uppdrag. Byter uppdraget status från
+- Samma konsult kan ha flera projekt samma vecka (en rad per projekt).
+- En allokering ärver status från sitt projekt. Byter projektet status från
   `planned` till `confirmed` flyttas alla dess allokeringar från planned till committed.
+- En allokering måste ligga inom projektets period: minst en dag i veckan ska ligga
+  mellan `start_date` och `end_date` (`isWeekInProject`). Kontrolleras i servern.
+  Att ta bort en allokering (0 %) är alltid tillåtet.
+- Ett projekts period får inte ändras så att befintliga allokeringar hamnar utanför.
+  Servern svarar då 400 och anger veckorna.
+- Tas ett projekt bort försvinner dess allokeringar (`ON DELETE CASCADE`). UI:t frågar först.
+
+### Projekt
+
+- **Bekräftelse** (`status`): `confirmed` visas som *Bekräftat*, `planned` som *Preliminärt*.
+  Det är bara bekräftelsen som påverkar cellstatus (committed eller planned).
+- **Fas** räknas från dagens datum (`projectPhase`, "idag" skickas in):
+  *Planerat* om idag < start, *Avslutat* om idag > slut, annars *Pågående*.
+  Gränserna räknas som pågående. Fasen påverkar inte beläggningen.
+- Ordet "planerat" betyder alltså två saker i koden: `planned` = preliminärt (bekräftelse)
+  och fasen `UPCOMING` = Planerat i UI. Använd orden *Preliminärt* respektive *Planerat* i UI-text.
+- Antal allokerade konsulter = antal olika konsulter med minst en allokering på projektet.
 
 ### Beräkning per cell (konsult x vecka)
 
 ```
 capacity  = consultant.capacity_pct
-committed = summa allocation_pct för uppdrag med status confirmed
-planned   = summa allocation_pct för uppdrag med status planned
+committed = summa allocation_pct för projekt med status confirmed
+planned   = summa allocation_pct för projekt med status planned
 total     = committed + planned
 free      = max(0, capacity - total)
 ```
@@ -139,11 +176,18 @@ Specialfall:
 
 ## Seed-data
 
-`db/seed.sql`: 10 konsulter, 5 uppdrag (3 confirmed, 2 planned), veckorna
-`2027-01` till `2027-12`, 140 allokeringsrader.
+`db/seed.sql` (genereras av `scripts/gen_seed.py`): 10 konsulter, 6 projekt
+(4 confirmed, 2 planned), veckorna `2027-01` till `2027-12`, 140 allokeringsrader.
+Alla allokeringar ligger inom sina projekts perioder (kontrolleras i `tests/seed.test.ts`).
 
-Uppdrag: Kundportal 2.0 (confirmed), Dataplattform (confirmed), Molnmigrering
-(planned), Mobilapp-pilot (planned), Integrationsnav (confirmed).
+| Projekt | Bekräftelse | Period |
+|---|---|---|
+| Kundportal 2.0 | confirmed | 2026-11-02 – 2027-06-30 |
+| Dataplattform | confirmed | 2026-09-01 – 2027-04-30 |
+| Molnmigrering | planned | 2027-01-04 – 2027-03-31 |
+| Mobilapp-pilot | planned | 2027-01-04 – 2027-04-30 |
+| Integrationsnav | confirmed | 2027-01-04 – 2027-06-30 |
+| Intranät | confirmed | 2026-03-02 – 2026-10-30 (avslutat, inga allokeringar) |
 
 Förväntad status per cell. Använd som facit i tester av beräkningsmodulen.
 `.` = FREE, `F` = FULL, `R` = RISK, `O` = OVERBOOKED.
@@ -177,8 +221,11 @@ Medvetna konflikter:
 
 | Metod | Sökväg | Beskrivning |
 |---|---|---|
-| GET | `/api/data` | Alla konsulter, uppdrag och allokeringar. Klienten räknar matrisen själv. |
-| PUT | `/api/allocations` | Body `{consultant_id, assignment_id, week, allocation_pct}`. Skapar eller uppdaterar; `0` tar bort. Svarar med all data. 400 vid ogiltig indata. |
+| GET | `/api/data` | Alla konsulter, projekt och allokeringar. Klienten räknar matrisen själv. |
+| PUT | `/api/allocations` | Body `{consultant_id, project_id, week, allocation_pct}`. Skapar eller uppdaterar; `0` tar bort. Svarar med all data. 400 vid ogiltig indata eller vecka utanför projektet. |
+| POST | `/api/projects` | Body `{name, status, start_date, end_date, description}`. Svarar med all data och `id`. 400 med `fields` (fältfel) vid ogiltig indata. |
+| PUT | `/api/projects/:id` | Samma body. 400 om befintliga allokeringar hamnar utanför den nya perioden. 404 om projektet saknas. |
+| DELETE | `/api/projects/:id` | Tar bort projektet och dess allokeringar. 404 om det saknas. |
 | POST | `/api/reset` | Återställer databasen till seed-datan. |
 
 Databasen skapas och seedas automatiskt i `data/app.db` första gången servern startar.
@@ -202,5 +249,6 @@ Ta bort filen (eller klicka "Återställ demodata") för att börja om.
   2. Beräkningsmodul med enhetstester (klart)
   3. Beläggningsmatris med filter på roll/skill, sidopanel för att justera
      allokeringar, bänkvy (klart)
+  4. Projekt som egen entitet med datum, projektflik och allokering per projekt (klart)
 - Ändras en domänregel: uppdatera denna fil, testerna och koden i samma ändring.
 - Skriv UI-texter på svenska.

@@ -1,14 +1,32 @@
 import Fastify from 'fastify';
-import { type AllocationInput, type Db, loadAll, reseed, setAllocation, ValidationError } from './db.ts';
+import {
+  type AllocationInput,
+  createProject,
+  type Db,
+  deleteProject,
+  loadAll,
+  NotFoundError,
+  reseed,
+  setAllocation,
+  updateProject,
+  ValidationError,
+} from './db.ts';
 
 export function buildApp(db: Db) {
   const app = Fastify({ logger: false });
 
   app.setErrorHandler((err, _req, reply) => {
-    if (err instanceof ValidationError) return reply.status(400).send({ error: err.message });
+    if (err instanceof ValidationError) return reply.status(400).send({ error: err.message, fields: err.fields });
+    if (err instanceof NotFoundError) return reply.status(404).send({ error: err.message });
     const status = (err as { statusCode?: number }).statusCode ?? 500;
     return reply.status(status).send({ error: status === 500 ? 'Internt fel' : (err as Error).message });
   });
+
+  const projectId = (raw: string) => {
+    const id = Number(raw);
+    if (!Number.isInteger(id)) throw new NotFoundError('Projektet finns inte');
+    return id;
+  };
 
   // All data på en gång. Datamängden är liten; klienten räknar matrisen själv.
   app.get('/api/data', async () => loadAll(db));
@@ -16,6 +34,22 @@ export function buildApp(db: Db) {
   // Sätt en allokering. allocation_pct = 0 tar bort den. Svarar med all data.
   app.put<{ Body: AllocationInput }>('/api/allocations', async (req) => {
     setAllocation(db, req.body ?? ({} as AllocationInput));
+    return loadAll(db);
+  });
+
+  // Projekt. Alla svarar med all data, plus id för ett nytt projekt.
+  app.post('/api/projects', async (req) => {
+    const id = createProject(db, req.body);
+    return { ...loadAll(db), id };
+  });
+
+  app.put<{ Params: { id: string } }>('/api/projects/:id', async (req) => {
+    updateProject(db, projectId(req.params.id), req.body);
+    return loadAll(db);
+  });
+
+  app.delete<{ Params: { id: string } }>('/api/projects/:id', async (req) => {
+    deleteProject(db, projectId(req.params.id));
     return loadAll(db);
   });
 

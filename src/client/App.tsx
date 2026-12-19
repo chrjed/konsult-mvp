@@ -1,28 +1,50 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { benchList, buildMatrix } from '../domain/capacity.ts';
 import { defaultStartWeek, filterConsultants, listRoles, listSkills } from '../domain/filter.ts';
-import type { IsoWeek } from '../domain/types.ts';
-import { addWeeks, weekOfDate, weekRange } from '../domain/week.ts';
-import { type AllData, fetchData, resetData, setAllocation } from './api.ts';
+import type { IsoWeek, ProjectInput } from '../domain/types.ts';
+import { addWeeks, localIsoDate, weekOfDate, weekRange } from '../domain/week.ts';
+import {
+  type AllData,
+  createProject,
+  deleteProject,
+  fetchData,
+  resetData,
+  setAllocation,
+  updateProject,
+} from './api.ts';
 import { Bench } from './Bench.tsx';
 import { Matrix } from './Matrix.tsx';
+import { ProjectDetail } from './ProjectDetail.tsx';
+import { ProjectForm } from './ProjectForm.tsx';
+import { Projects } from './Projects.tsx';
 import { SidePanel } from './SidePanel.tsx';
 import { STATUS_HELP, STATUS_LABEL, STATUS_ORDER } from './status.ts';
 
 const MATRIX_WEEKS = 12;
 const BENCH_WEEKS = 4;
 
-type Tab = 'matrix' | 'bench';
+type Tab = 'matrix' | 'bench' | 'projects';
+
+/** Högst en sidopanel åt gången: en konsults vecka, eller ett projektformulär. */
+type Panel =
+  | { kind: 'cell'; consultantId: number; week: IsoWeek }
+  | { kind: 'project'; projectId: number | null }
+  | null;
 
 export function App() {
   const currentWeek = useMemo(() => weekOfDate(new Date()), []);
+  const today = useMemo(() => localIsoDate(new Date()), []);
   const [data, setData] = useState<AllData | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [tab, setTab] = useState<Tab>('matrix');
   const [role, setRole] = useState('');
   const [skill, setSkill] = useState('');
   const [startWeek, setStartWeek] = useState<IsoWeek | null>(null);
-  const [selected, setSelected] = useState<{ consultantId: number; week: IsoWeek } | null>(null);
+  const [panel, setPanel] = useState<Panel>(null);
+  /** Projektet som visas i projektfliken, null = listan. */
+  const [openProjectId, setOpenProjectId] = useState<number | null>(null);
+  const selected = panel?.kind === 'cell' ? panel : null;
+  const setSelected = (s: { consultantId: number; week: IsoWeek } | null) => setPanel(s ? { kind: 'cell', ...s } : null);
 
   useEffect(() => {
     fetchData()
@@ -61,16 +83,50 @@ export function App() {
   const selectedConsultant = selected && data?.consultants.find((c) => c.id === selected.consultantId);
 
   const save = useCallback(
-    async (changes: { assignment_id: number; allocation_pct: number }[]) => {
+    async (changes: { project_id: number; allocation_pct: number }[]) => {
       if (!selected) return;
       let latest: AllData | null = null;
-      for (const ch of changes) {
-        latest = await setAllocation({ consultant_id: selected.consultantId, week: selected.week, ...ch });
+      try {
+        for (const ch of changes) {
+          latest = await setAllocation({ consultant_id: selected.consultantId, week: selected.week, ...ch });
+        }
+      } finally {
+        // Även vid fel: visa det som hann sparas.
+        setData(latest ?? (await fetchData()));
       }
-      if (latest) setData(latest);
     },
     [selected],
   );
+
+  const editingProject = panel?.kind === 'project' && panel.projectId != null
+    ? data?.projects.find((p) => p.id === panel.projectId)
+    : undefined;
+  const openProject = openProjectId != null ? data?.projects.find((p) => p.id === openProjectId) : undefined;
+
+  async function saveProject(input: ProjectInput) {
+    if (panel?.kind !== 'project') return;
+    if (panel.projectId == null) {
+      const result = await createProject(input);
+      setData(result);
+      setTab('projects');
+      setOpenProjectId(result.id);
+    } else {
+      setData(await updateProject(panel.projectId, input));
+    }
+    setPanel(null);
+  }
+
+  async function removeProject() {
+    if (panel?.kind !== 'project' || panel.projectId == null) return;
+    setData(await deleteProject(panel.projectId));
+    if (openProjectId === panel.projectId) setOpenProjectId(null);
+    setPanel(null);
+  }
+
+  function showProject(projectId: number) {
+    setTab('projects');
+    setOpenProjectId(projectId);
+  }
 
   async function reset() {
     if (!window.confirm('Återställ all data till demodatan? Dina ändringar försvinner.')) return;
@@ -81,7 +137,7 @@ export function App() {
   if (!data || !startWeek) return <div className="app"><p className="empty">Laddar…</p></div>;
 
   return (
-    <div className={`app${selected ? ' with-panel' : ''}`}>
+    <div className={`app${panel ? ' with-panel' : ''}`}>
       <header className="topbar">
         <h1>Konsultbeläggning</h1>
         <nav className="tabs" aria-label="Vy">
@@ -91,10 +147,21 @@ export function App() {
           <button type="button" className={tab === 'bench' ? 'active' : undefined} onClick={() => setTab('bench')}>
             Bänk
           </button>
+          <button
+            type="button"
+            className={tab === 'projects' ? 'active' : undefined}
+            onClick={() => {
+              setTab('projects');
+              setOpenProjectId(null);
+            }}
+          >
+            Projekt
+          </button>
         </nav>
         <button type="button" className="link" onClick={reset}>Återställ demodata</button>
       </header>
 
+      {tab !== 'projects' ? (
       <div className="toolbar">
         <label>
           Roll
@@ -123,6 +190,7 @@ export function App() {
           <button type="button" className="link" onClick={() => setStartWeek(currentWeek)}>Denna vecka</button>
         </div>
       </div>
+      ) : null}
 
       <main>
         {tab === 'matrix' ? (
@@ -147,8 +215,29 @@ export function App() {
             />
             <p className="hint">Siffran är total beläggning i procent. Klicka på en cell för att justera.</p>
           </>
-        ) : (
+        ) : tab === 'bench' ? (
           <Bench entries={bench} weeks={benchWeeks} onSelect={(consultantId, week) => setSelected({ consultantId, week })} />
+        ) : openProject ? (
+          <ProjectDetail
+            key={openProject.id}
+            project={openProject}
+            data={data}
+            today={today}
+            currentWeek={currentWeek}
+            selected={selected}
+            onBack={() => setOpenProjectId(null)}
+            onEdit={() => setPanel({ kind: 'project', projectId: openProject.id })}
+            onSelect={(consultantId, week) => setSelected({ consultantId, week })}
+          />
+        ) : (
+          <Projects
+            projects={data.projects}
+            allocations={data.allocations}
+            today={today}
+            onOpen={setOpenProjectId}
+            onEdit={(projectId) => setPanel({ kind: 'project', projectId })}
+            onCreate={() => setPanel({ kind: 'project', projectId: null })}
+          />
         )}
       </main>
 
@@ -156,11 +245,22 @@ export function App() {
         <SidePanel
           consultant={selectedConsultant}
           week={selected.week}
-          assignments={data.assignments}
+          projects={data.projects}
           allocations={data.allocations}
           onSave={save}
           onClose={() => setSelected(null)}
-          onStep={(d) => setSelected({ ...selected, week: addWeeks(selected.week, d) })}
+          onStep={(d) => setSelected({ consultantId: selected.consultantId, week: addWeeks(selected.week, d) })}
+          onOpenProject={showProject}
+        />
+      ) : null}
+
+      {panel?.kind === 'project' && (panel.projectId == null || editingProject) ? (
+        <ProjectForm
+          project={editingProject}
+          allocations={data.allocations}
+          onSave={saveProject}
+          onDelete={removeProject}
+          onClose={() => setPanel(null)}
         />
       ) : null}
     </div>
