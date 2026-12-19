@@ -2,11 +2,13 @@
 
 Enkel app för att se och justera konsulters beläggning vecka för vecka:
 beläggningsmatris med konfliktstatus, sidopanel för att ändra allokeringar, en bänkvy
-och projekt med egen flik där man ser allokeringen per projekt.
+och projekt med egen flik (lista eller Gantt) där man ser allokeringen per projekt.
 
 ![Matris och sidopanel](docs/screenshots/matris-och-sidopanel.png)
 
 ![Allokering utifrån projekt](docs/screenshots/projektvy.png)
+
+![Projekt på tidslinje](docs/screenshots/gantt.png)
 
 ## Kör appen
 

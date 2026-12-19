@@ -9,11 +9,10 @@ interface Props {
   today: IsoDate;
   onOpen: (projectId: number) => void;
   onEdit: (projectId: number) => void;
-  onCreate: () => void;
 }
 
 /** Lista över alla projekt. Pågående först, sedan planerade, sedan avslutade. */
-export function Projects({ projects, allocations, today, onOpen, onEdit, onCreate }: Props) {
+export function Projects({ projects, allocations, today, onOpen, onEdit }: Props) {
   const rows = projects
     .map((project) => ({ project, phase: projectPhase(project, today), stats: projectStats(project.id, allocations) }))
     .sort(
@@ -25,13 +24,10 @@ export function Projects({ projects, allocations, today, onOpen, onEdit, onCreat
 
   return (
     <div className="projects">
-      <div className="section-head">
-        <p className="bench-intro">
-          Ett projekt är själva arbetet. En allokering är hur mycket av en konsults vecka som går till projektet.
-          Klicka på ett projekt för att se allokeringarna.
-        </p>
-        <button type="button" className="primary-btn" onClick={onCreate}>+ Nytt projekt</button>
-      </div>
+      <p className="bench-intro">
+        Ett projekt är själva arbetet. En allokering är hur mycket av en konsults vecka som går till projektet.
+        Klicka på ett projekt för att se allokeringarna.
+      </p>
       {rows.length === 0 ? (
         <p className="empty">Inga projekt ännu. Skapa det första med "Nytt projekt".</p>
       ) : (

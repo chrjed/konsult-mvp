@@ -13,6 +13,7 @@ import {
   updateProject,
 } from './api.ts';
 import { Bench } from './Bench.tsx';
+import { Gantt } from './Gantt.tsx';
 import { Matrix } from './Matrix.tsx';
 import { ProjectDetail } from './ProjectDetail.tsx';
 import { ProjectForm } from './ProjectForm.tsx';
@@ -24,6 +25,10 @@ const MATRIX_WEEKS = 12;
 const BENCH_WEEKS = 4;
 
 type Tab = 'matrix' | 'bench' | 'projects';
+type ProjectView = 'list' | 'gantt';
+
+const VIEW_KEY = 'konsult-mvp.projektvy';
+const savedView = (): ProjectView => (localStorage.getItem(VIEW_KEY) === 'gantt' ? 'gantt' : 'list');
 
 /** Högst en sidopanel åt gången: en konsults vecka, eller ett projektformulär. */
 type Panel =
@@ -43,6 +48,11 @@ export function App() {
   const [panel, setPanel] = useState<Panel>(null);
   /** Projektet som visas i projektfliken, null = listan. */
   const [openProjectId, setOpenProjectId] = useState<number | null>(null);
+  const [projectView, setProjectViewState] = useState<ProjectView>(savedView);
+  const setProjectView = (v: ProjectView) => {
+    setProjectViewState(v);
+    localStorage.setItem(VIEW_KEY, v);
+  };
   const selected = panel?.kind === 'cell' ? panel : null;
   const setSelected = (s: { consultantId: number; week: IsoWeek } | null) => setPanel(s ? { kind: 'cell', ...s } : null);
 
@@ -230,14 +240,36 @@ export function App() {
             onSelect={(consultantId, week) => setSelected({ consultantId, week })}
           />
         ) : (
-          <Projects
-            projects={data.projects}
-            allocations={data.allocations}
-            today={today}
-            onOpen={setOpenProjectId}
-            onEdit={(projectId) => setPanel({ kind: 'project', projectId })}
-            onCreate={() => setPanel({ kind: 'project', projectId: null })}
-          />
+          <>
+            <div className="section-head">
+              <div className="segmented" role="group" aria-label="Visa projekt som">
+                <button type="button" className={projectView === 'list' ? 'active' : undefined} onClick={() => setProjectView('list')}>
+                  Lista
+                </button>
+                <button type="button" className={projectView === 'gantt' ? 'active' : undefined} onClick={() => setProjectView('gantt')}>
+                  Gantt
+                </button>
+              </div>
+              <button type="button" className="primary-btn" onClick={() => setPanel({ kind: 'project', projectId: null })}>
+                + Nytt projekt
+              </button>
+            </div>
+            {projectView === 'list' ? (
+              <Projects
+                projects={data.projects}
+                allocations={data.allocations}
+                today={today}
+                onOpen={setOpenProjectId}
+                onEdit={(projectId) => setPanel({ kind: 'project', projectId })}
+              />
+            ) : (
+              <Gantt
+                projects={data.projects}
+                today={today}
+                onOpen={(projectId) => setPanel({ kind: 'project', projectId })}
+              />
+            )}
+          </>
         )}
       </main>
 
@@ -261,6 +293,14 @@ export function App() {
           onSave={saveProject}
           onDelete={removeProject}
           onClose={() => setPanel(null)}
+          onShowAllocations={
+            editingProject && openProjectId !== editingProject.id
+              ? () => {
+                  showProject(editingProject.id);
+                  setPanel(null);
+                }
+              : undefined
+          }
         />
       ) : null}
     </div>
