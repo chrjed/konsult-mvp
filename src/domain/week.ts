@@ -1,5 +1,5 @@
 // ISO 8601-veckor i formatet "YYYY-WW". Rena funktioner, ingen klocka.
-import type { IsoWeek } from './types.ts';
+import type { IsoDate, IsoWeek } from './types.ts';
 
 export interface WeekParts {
   year: number;
@@ -67,4 +67,49 @@ export function weekRange(start: IsoWeek, count: number): IsoWeek[] {
 export function compareWeeks(a: IsoWeek, b: IsoWeek): number {
   // Formatet är nollutfyllt, så strängjämförelse ger rätt ordning.
   return a < b ? -1 : a > b ? 1 : 0;
+}
+
+// --- Kalenderdatum (YYYY-MM-DD) ---
+
+const DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+/** Sant för ett giltigt datum i formatet YYYY-MM-DD (t.ex. inte 2027-02-30). */
+export function isValidDate(value: string): boolean {
+  const m = DATE_RE.exec(value);
+  if (!m) return false;
+  const d = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])));
+  return d.toISOString().slice(0, 10) === value;
+}
+
+function parseDate(value: IsoDate): Date {
+  if (!isValidDate(value)) throw new Error(`Ogiltigt datum: "${value}" (förväntat YYYY-MM-DD)`);
+  return new Date(`${value}T00:00:00Z`);
+}
+
+const toIsoDate = (d: Date): IsoDate => d.toISOString().slice(0, 10);
+
+/** Datumet i lokal tid som YYYY-MM-DD. Används för "idag" i klienten. */
+export function localIsoDate(date: Date): IsoDate {
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
+/** ISO-veckan som ett datum (YYYY-MM-DD) ligger i. */
+export function weekOfIsoDate(value: IsoDate): IsoWeek {
+  return weekOfDate(parseDate(value));
+}
+
+/** Måndag och söndag i en vecka, som YYYY-MM-DD. */
+export function weekBounds(value: IsoWeek): { monday: IsoDate; sunday: IsoDate } {
+  const monday = mondayOf(parseWeek(value));
+  const sunday = new Date(monday);
+  sunday.setUTCDate(sunday.getUTCDate() + 6);
+  return { monday: toIsoDate(monday), sunday: toIsoDate(sunday) };
+}
+
+/** Alla veckor från `from` till och med `to`. Tom lista om `to` ligger före `from`. */
+export function weeksBetween(from: IsoWeek, to: IsoWeek): IsoWeek[] {
+  const result: IsoWeek[] = [];
+  for (let w = from; compareWeeks(w, to) <= 0; w = addWeeks(w, 1)) result.push(w);
+  return result;
 }

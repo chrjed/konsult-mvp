@@ -2,11 +2,11 @@
 // Inga beroenden på databas, klocka eller UI. Reglerna står i CLAUDE.md.
 import type {
   Allocation,
-  Assignment,
   CellStatus,
   CellSummary,
   Consultant,
   IsoWeek,
+  Project,
 } from './types.ts';
 import { weekRange } from './week.ts';
 
@@ -27,15 +27,15 @@ export function summarizeCell(
   consultant: Consultant,
   week: IsoWeek,
   allocations: readonly Allocation[],
-  assignmentsById: ReadonlyMap<number, Assignment>,
+  projectsById: ReadonlyMap<number, Project>,
 ): CellSummary {
   let committed = 0;
   let planned = 0;
   for (const a of allocations) {
     if (a.consultant_id !== consultant.id || a.week !== week) continue;
-    const assignment = assignmentsById.get(a.assignment_id);
-    if (!assignment) throw new Error(`Allokering ${a.id} pekar på okänt uppdrag ${a.assignment_id}`);
-    if (assignment.status === 'confirmed') committed += a.allocation_pct;
+    const project = projectsById.get(a.project_id);
+    if (!project) throw new Error(`Allokering ${a.id} pekar på okänt projekt ${a.project_id}`);
+    if (project.status === 'confirmed') committed += a.allocation_pct;
     else planned += a.allocation_pct;
   }
   const capacity = consultant.capacity_pct;
@@ -57,17 +57,17 @@ export interface MatrixRow {
 
 export interface CapacityData {
   consultants: readonly Consultant[];
-  assignments: readonly Assignment[];
+  projects: readonly Project[];
   allocations: readonly Allocation[];
 }
 
-export function indexAssignments(assignments: readonly Assignment[]): Map<number, Assignment> {
-  return new Map(assignments.map((a) => [a.id, a]));
+export function indexProjects(projects: readonly Project[]): Map<number, Project> {
+  return new Map(projects.map((p) => [p.id, p]));
 }
 
 /** Beläggningsmatris: en rad per konsult (i inmatad ordning), en cell per vecka. */
 export function buildMatrix(data: CapacityData, weeks: readonly IsoWeek[]): MatrixRow[] {
-  const byId = indexAssignments(data.assignments);
+  const byId = indexProjects(data.projects);
   // Gruppera per konsult och vecka en gång, så att varje cell bara ser sina egna rader.
   const grouped = new Map<string, Allocation[]>();
   for (const a of data.allocations) {

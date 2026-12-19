@@ -10,7 +10,7 @@ afterEach(() => app.close());
 
 const put = (body: object) => app.inject({ method: 'PUT', url: '/api/allocations', payload: body });
 const find = (json: any, c: number, a: number, w: string) =>
-  json.allocations.find((x: any) => x.consultant_id === c && x.assignment_id === a && x.week === w);
+  json.allocations.find((x: any) => x.consultant_id === c && x.project_id === a && x.week === w);
 
 describe('API', () => {
   it('GET /api/data ger seed-datan', async () => {
@@ -23,25 +23,25 @@ describe('API', () => {
   });
 
   it('uppdaterar, skapar och tar bort allokeringar', async () => {
-    let json = (await put({ consultant_id: 1, assignment_id: 5, week: '2027-03', allocation_pct: 20 })).json();
+    let json = (await put({ consultant_id: 1, project_id: 5, week: '2027-03', allocation_pct: 20 })).json();
     expect(find(json, 1, 5, '2027-03').allocation_pct).toBe(20);
     expect(json.allocations).toHaveLength(140);
 
-    json = (await put({ consultant_id: 4, assignment_id: 3, week: '2027-11', allocation_pct: 50 })).json();
+    json = (await put({ consultant_id: 4, project_id: 3, week: '2027-11', allocation_pct: 50 })).json();
     expect(find(json, 4, 3, '2027-11').allocation_pct).toBe(50);
     expect(json.allocations).toHaveLength(141);
 
-    json = (await put({ consultant_id: 4, assignment_id: 3, week: '2027-11', allocation_pct: 0 })).json();
+    json = (await put({ consultant_id: 4, project_id: 3, week: '2027-11', allocation_pct: 0 })).json();
     expect(find(json, 4, 3, '2027-11')).toBeUndefined();
     expect(json.allocations).toHaveLength(140);
   });
 
   it.each([
-    [{ consultant_id: 1, assignment_id: 1, week: '2027-3', allocation_pct: 10 }, /vecka/],
-    [{ consultant_id: 1, assignment_id: 1, week: '2027-03', allocation_pct: 101 }, /0–100/],
-    [{ consultant_id: 1, assignment_id: 1, week: '2027-03', allocation_pct: 12.5 }, /0–100/],
-    [{ consultant_id: 99, assignment_id: 1, week: '2027-03', allocation_pct: 10 }, /Okänd konsult/],
-    [{ consultant_id: 1, assignment_id: 99, week: '2027-03', allocation_pct: 10 }, /Okänt uppdrag/],
+    [{ consultant_id: 1, project_id: 1, week: '2027-3', allocation_pct: 10 }, /vecka/],
+    [{ consultant_id: 1, project_id: 1, week: '2027-03', allocation_pct: 101 }, /0–100/],
+    [{ consultant_id: 1, project_id: 1, week: '2027-03', allocation_pct: 12.5 }, /0–100/],
+    [{ consultant_id: 99, project_id: 1, week: '2027-03', allocation_pct: 10 }, /Okänd konsult/],
+    [{ consultant_id: 1, project_id: 99, week: '2027-03', allocation_pct: 10 }, /Okänt projekt/],
     [{}, /heltal/],
   ])('avvisar ogiltig indata %#', async (body, msg) => {
     const res = await put(body);
@@ -50,8 +50,66 @@ describe('API', () => {
   });
 
   it('POST /api/reset återställer seed', async () => {
-    await put({ consultant_id: 1, assignment_id: 1, week: '2027-01', allocation_pct: 0 });
+    await put({ consultant_id: 1, project_id: 1, week: '2027-01', allocation_pct: 0 });
     const json = (await app.inject({ method: 'POST', url: '/api/reset' })).json();
     expect(json.allocations).toHaveLength(140);
+  });
+});
+
+describe('API: allokering mot projektets period', () => {
+  it('avvisar en vecka utanför projektet men tillåter att ta bort', async () => {
+    // Molnmigrering (3) pågår 2027-01-04 – 2027-03-31.
+    const res = await put({ consultant_id: 4, project_id: 3, week: '2027-20', allocation_pct: 50 });
+    expect(res.statusCode).toBe(400);
+    expect(res.json().error).toMatch(/utanför projektet Molnmigrering/);
+    expect((await put({ consultant_id: 4, project_id: 3, week: '2027-20', allocation_pct: 0 })).statusCode).toBe(200);
+  });
+});
+
+describe('API: projekt', () => {
+  const body = { name: 'Nytt', status: 'planned', start_date: '2027-02-01', end_date: '2027-02-28', description: '' };
+  const post = (b: object) => app.inject({ method: 'POST', url: '/api/projects', payload: b });
+  const update = (id: number | string, b: object) => app.inject({ method: 'PUT', url: `/api/projects/${id}`, payload: b });
+  const del = (id: number | string) => app.inject({ method: 'DELETE', url: `/api/projects/${id}` });
+
+  it('skapar ett projekt och normaliserar fälten', async () => {
+    const res = await post({ ...body, name: '  Nytt  ' });
+    expect(res.statusCode).toBe(200);
+    const json = res.json();
+    expect(json.projects.find((p: any) => p.id === json.id)).toEqual({ id: json.id, ...body, name: 'Nytt', description: null });
+  });
+
+  it('svarar 400 med fältfel', async () => {
+    const res = await post({ ...body, name: '', end_date: '2027-01-01' });
+    expect(res.statusCode).toBe(400);
+    expect(res.json().fields).toEqual({ name: 'Ange ett namn', end_date: 'Slutdatum kan inte vara före startdatum' });
+    expect((await post({})).json().fields.start_date).toBe('Ange startdatum');
+  });
+
+  it('redigerar ett projekt', async () => {
+    const res = await update(4, { ...body, name: 'Mobilapp', start_date: '2027-01-04', end_date: '2027-05-31', description: 'Ny text' });
+    expect(res.statusCode).toBe(200);
+    expect(res.json().projects.find((p: any) => p.id === 4)).toMatchObject({ name: 'Mobilapp', end_date: '2027-05-31', description: 'Ny text' });
+  });
+
+  it('stoppar en ny period som inte täcker befintliga allokeringar', async () => {
+    // Kundportal (1) har allokeringar 2027-01 – 2027-12.
+    const res = await update(1, { ...body, name: 'Kundportal 2.0', status: 'confirmed', start_date: '2027-01-04', end_date: '2027-02-28' });
+    expect(res.statusCode).toBe(400);
+    expect(res.json().error).toMatch(/allokeringar ligger utanför den nya perioden \(vecka 2027-09 – 2027-12\)/);
+  });
+
+  it('tar bort ett projekt med dess allokeringar', async () => {
+    const before = (await app.inject({ method: 'GET', url: '/api/data' })).json();
+    const count = before.allocations.filter((a: any) => a.project_id === 1).length;
+    const json = (await del(1)).json();
+    expect(json.projects.some((p: any) => p.id === 1)).toBe(false);
+    expect(json.allocations).toHaveLength(140 - count);
+  });
+
+  it('svarar 404 för okänt projekt', async () => {
+    expect((await update(999, body)).statusCode).toBe(404);
+    expect((await del(999)).statusCode).toBe(404);
+    expect((await del('abc')).statusCode).toBe(404);
   });
 });

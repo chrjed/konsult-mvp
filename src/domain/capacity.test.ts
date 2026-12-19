@@ -1,18 +1,21 @@
 import { describe, expect, it } from 'vitest';
-import { benchList, buildMatrix, cellStatus, indexAssignments, summarizeCell } from './capacity.ts';
-import type { Allocation, Assignment, Consultant } from './types.ts';
+import { benchList, buildMatrix, cellStatus, indexProjects, summarizeCell } from './capacity.ts';
+import type { Allocation, Consultant, Project } from './types.ts';
 
-const confirmed: Assignment = { id: 1, name: 'Bekräftat', status: 'confirmed' };
-const planned: Assignment = { id: 2, name: 'Planerat', status: 'planned' };
-const byId = indexAssignments([confirmed, planned]);
+const project = (id: number, name: string, status: Project['status']): Project => ({
+  id, name, status, start_date: '2026-01-01', end_date: '2028-12-31', description: null,
+});
+const confirmed = project(1, 'Bekräftat', 'confirmed');
+const planned = project(2, 'Preliminärt', 'planned');
+const byId = indexProjects([confirmed, planned]);
 
 const consultant = (id: number, capacity_pct = 100, name = `K${id}`): Consultant => ({
   id, name, role: 'Utvecklare', skills: [], capacity_pct,
 });
 
 let nextId = 1;
-const alloc = (consultant_id: number, assignment_id: number, week: string, allocation_pct: number): Allocation => ({
-  id: nextId++, consultant_id, assignment_id, week, allocation_pct,
+const alloc = (consultant_id: number, project_id: number, week: string, allocation_pct: number): Allocation => ({
+  id: nextId++, consultant_id, project_id, week, allocation_pct,
 });
 
 describe('cellStatus', () => {
@@ -39,9 +42,9 @@ describe('cellStatus', () => {
 });
 
 describe('summarizeCell', () => {
-  it('delar upp på uppdragets status och summerar flera uppdrag', () => {
-    const extra: Assignment = { id: 3, name: 'Bekräftat 2', status: 'confirmed' };
-    const ids = indexAssignments([confirmed, planned, extra]);
+  it('delar upp på projektets status och summerar flera projekt', () => {
+    const extra = project(3, 'Bekräftat 2', 'confirmed');
+    const ids = indexProjects([confirmed, planned, extra]);
     const rows = [alloc(1, 1, '2027-01', 50), alloc(1, 3, '2027-01', 30), alloc(1, 2, '2027-01', 40)];
     expect(summarizeCell(consultant(1), '2027-01', rows, ids)).toEqual({
       consultant_id: 1, week: '2027-01', capacity: 100, committed: 80, planned: 40, free: 0, status: 'RISK',
@@ -65,14 +68,14 @@ describe('summarizeCell', () => {
     expect(summarizeCell(consultant(1, 60), '2027-01', [alloc(1, 1, '2027-01', 90)], byId).free).toBe(0);
   });
 
-  it('kastar fel för okänt uppdrag', () => {
-    expect(() => summarizeCell(consultant(1), '2027-01', [alloc(1, 99, '2027-01', 10)], byId)).toThrow(/okänt uppdrag 99/);
+  it('kastar fel för okänt projekt', () => {
+    expect(() => summarizeCell(consultant(1), '2027-01', [alloc(1, 99, '2027-01', 10)], byId)).toThrow(/okänt projekt 99/);
   });
 
-  it('flyttar planerat till committed när uppdraget bekräftas', () => {
+  it('flyttar planerat till committed när projektet bekräftas', () => {
     const rows = [alloc(1, 2, '2027-01', 60), alloc(1, 1, '2027-01', 60)];
     expect(summarizeCell(consultant(1), '2027-01', rows, byId).status).toBe('RISK');
-    const nowConfirmed = indexAssignments([confirmed, { ...planned, status: 'confirmed' }]);
+    const nowConfirmed = indexProjects([confirmed, { ...planned, status: 'confirmed' }]);
     expect(summarizeCell(consultant(1), '2027-01', rows, nowConfirmed).status).toBe('OVERBOOKED');
   });
 });
@@ -81,7 +84,7 @@ describe('buildMatrix', () => {
   it('ger en rad per konsult och en cell per vecka i given ordning', () => {
     const data = {
       consultants: [consultant(2), consultant(1)],
-      assignments: [confirmed, planned],
+      projects: [confirmed, planned],
       allocations: [alloc(1, 1, '2027-02', 100)],
     };
     const matrix = buildMatrix(data, ['2027-01', '2027-02']);
@@ -94,7 +97,7 @@ describe('buildMatrix', () => {
 describe('benchList', () => {
   const data = {
     consultants: [consultant(1, 100, 'Örjan'), consultant(2, 100, 'Bea'), consultant(3, 100, 'Adam'), consultant(4, 50, 'Cecilia')],
-    assignments: [confirmed, planned],
+    projects: [confirmed, planned],
     allocations: [
       alloc(2, 1, '2027-01', 100),
       alloc(2, 2, '2027-02', 50),

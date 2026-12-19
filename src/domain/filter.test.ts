@@ -23,7 +23,7 @@ describe('listRoles / listSkills', () => {
 });
 
 describe('defaultStartWeek', () => {
-  const a = (week: string) => ({ id: 1, consultant_id: 1, assignment_id: 1, week, allocation_pct: 10 });
+  const a = (week: string) => ({ id: 1, consultant_id: 1, project_id: 1, week, allocation_pct: 10 });
   it('hoppar fram till första veckan med data om den ligger i framtiden', () => {
     expect(defaultStartWeek('2026-51', [a('2027-03'), a('2027-01')])).toBe('2027-01');
   });

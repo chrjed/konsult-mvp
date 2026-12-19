@@ -4,7 +4,8 @@ import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { benchList, buildMatrix } from '../src/domain/capacity.ts';
-import type { Allocation, Assignment, Consultant } from '../src/domain/types.ts';
+import { isWeekInProject, validateProject } from '../src/domain/projects.ts';
+import type { Allocation, Consultant, Project } from '../src/domain/types.ts';
 import { weekRange } from '../src/domain/week.ts';
 
 const sql = (name: string) => readFileSync(fileURLToPath(new URL(`../db/${name}`, import.meta.url)), 'utf8');
@@ -15,10 +16,10 @@ function loadSeed() {
   db.exec(sql('seed.sql'));
   const consultants = (db.prepare('SELECT * FROM consultant ORDER BY id').all() as unknown as (Omit<Consultant, 'skills'> & { skills: string })[])
     .map((c) => ({ ...c, skills: JSON.parse(c.skills) as string[] }));
-  const assignments = db.prepare('SELECT * FROM assignment ORDER BY id').all() as unknown as Assignment[];
+  const projects = db.prepare('SELECT * FROM project ORDER BY id').all() as unknown as Project[];
   const allocations = db.prepare('SELECT * FROM allocation ORDER BY id').all() as unknown as Allocation[];
   db.close();
-  return { consultants, assignments, allocations };
+  return { consultants, projects, allocations };
 }
 
 const EXPECTED: Record<string, string> = {
@@ -40,8 +41,15 @@ describe('seed-data', () => {
 
   it('har rätt omfång', () => {
     expect(data.consultants).toHaveLength(10);
-    expect(data.assignments).toHaveLength(5);
+    expect(data.projects).toHaveLength(6);
     expect(data.allocations).toHaveLength(140);
+  });
+
+  it('har giltiga projekt och alla allokeringar inom projektens period', () => {
+    for (const p of data.projects) expect(validateProject(p), p.name).toEqual({});
+    const byId = new Map(data.projects.map((p) => [p.id, p]));
+    const outside = data.allocations.filter((a) => !isWeekInProject(byId.get(a.project_id)!, a.week));
+    expect(outside).toEqual([]);
   });
 
   it('ger statusmatrisen i CLAUDE.md', () => {

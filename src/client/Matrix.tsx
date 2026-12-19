@@ -45,11 +45,11 @@ export function Matrix({ rows, weeks, currentWeek, selected, onSelect }: Props) 
                       type="button"
                       className={`cell status-${cell.status}${isSelected ? ' selected' : ''}`}
                       onClick={() => onSelect(consultant.id, cell.week)}
-                      title={`${consultant.name}, ${cell.week}: ${STATUS_LABEL[cell.status]}. Bekräftat ${cell.committed} %, planerat ${cell.planned} %, ledigt ${cell.free} % av ${cell.capacity} %.`}
+                      title={`${consultant.name}, ${cell.week}: ${STATUS_LABEL[cell.status]}. Bekräftat ${cell.committed} %, preliminärt ${cell.planned} %, ledigt ${cell.free} % av ${cell.capacity} %.`}
                       aria-label={`${consultant.name} vecka ${cell.week}, ${STATUS_LABEL[cell.status]}, ${total} procent`}
                     >
                       <span className="total">{total > 0 ? total : '–'}</span>
-                      {cell.planned > 0 ? <span className="planned">varav {cell.planned} plan.</span> : null}
+                      {cell.planned > 0 ? <span className="planned">varav {cell.planned} prel.</span> : null}
                     </button>
                   </td>
                 );

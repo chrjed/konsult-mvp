@@ -4,7 +4,18 @@
 /** ISO 8601-vecka i formatet "YYYY-WW", t.ex. "2027-03". */
 export type IsoWeek = string;
 
-export type AssignmentStatus = 'planned' | 'confirmed';
+/** Kalenderdatum i formatet "YYYY-MM-DD". */
+export type IsoDate = string;
+
+/**
+ * Hur säkert projektet är. Styr beläggningsberäkningen:
+ * confirmed räknas som committed, planned som planned (preliminärt).
+ * Visas i UI som "Bekräftat" / "Preliminärt".
+ */
+export type ProjectStatus = 'planned' | 'confirmed';
+
+/** Var projektet är i tiden, räknat från dagens datum. Visas som Planerat / Pågående / Avslutat. */
+export type ProjectPhase = 'UPCOMING' | 'ONGOING' | 'ENDED';
 
 export interface Consultant {
   id: number;
@@ -15,16 +26,24 @@ export interface Consultant {
   capacity_pct: number;
 }
 
-export interface Assignment {
+export interface Project {
   id: number;
   name: string;
-  status: AssignmentStatus;
+  status: ProjectStatus;
+  start_date: IsoDate;
+  /** Inte före start_date. */
+  end_date: IsoDate;
+  description: string | null;
 }
 
+/** Indata för att skapa eller ändra ett projekt. */
+export type ProjectInput = Omit<Project, 'id'>;
+
+/** En konsults koppling till ett projekt en viss vecka. */
 export interface Allocation {
   id: number;
   consultant_id: number;
-  assignment_id: number;
+  project_id: number;
   week: IsoWeek;
   /** 1–100. 0 lagras inte, raden tas bort i stället. */
   allocation_pct: number;
@@ -33,7 +52,7 @@ export interface Allocation {
 /** Status för en cell (konsult x vecka) i beläggningsmatrisen. */
 export type CellStatus = 'FREE' | 'FULL' | 'RISK' | 'OVERBOOKED';
 
-/** Resultatet av beräkningsmodulen för en cell (implementeras i steg 2). */
+/** Resultatet av beräkningsmodulen för en cell. */
 export interface CellSummary {
   consultant_id: number;
   week: IsoWeek;
