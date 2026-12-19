@@ -10,12 +10,14 @@ interface Props {
   onSave: (input: ProjectInput) => Promise<void>;
   onDelete: () => Promise<void>;
   onClose: () => void;
+  /** Visar projektets allokeringar (projektvyn). Bara vid redigering. */
+  onShowAllocations?: () => void;
 }
 
 const empty: ProjectInput = { name: '', status: 'confirmed', start_date: '', end_date: '', description: '' };
 
 /** Sidopanel för att skapa, redigera och ta bort ett projekt. */
-export function ProjectForm({ project, allocations, onSave, onDelete, onClose }: Props) {
+export function ProjectForm({ project, allocations, onSave, onDelete, onClose, onShowAllocations }: Props) {
   const [form, setForm] = useState<ProjectInput>(empty);
   const [submitted, setSubmitted] = useState(false);
   const [serverErrors, setServerErrors] = useState<ProjectErrors>({});
@@ -79,6 +81,11 @@ export function ProjectForm({ project, allocations, onSave, onDelete, onClose }:
         <h2>{project ? 'Redigera projekt' : 'Nytt projekt'}</h2>
         <button type="button" className="icon" onClick={onClose} aria-label="Stäng">×</button>
       </header>
+      {project && onShowAllocations ? (
+        <button type="button" className="link show-alloc" onClick={onShowAllocations}>
+          Visa allokeringar ({projectStats(project.id, allocations).consultantCount} konsulter) ›
+        </button>
+      ) : null}
 
       <form className="project-form" onSubmit={submit} noValidate>
         <label>

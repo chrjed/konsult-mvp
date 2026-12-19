@@ -49,6 +49,7 @@ src/
     week.ts           även datum: isValidDate, weekOfIsoDate, weekBounds, weeksBetween
     projects.ts       projekt: validateProject, projectPhase, isWeekInProject,
                       allocationsOutside, projectStats, projectAllocationView
+    gantt.ts          tidslinje: ganttAxis (månader), ganttBar (stapel i %), ganttDayPct
     filter.ts         filter på roll/skill, listor för UI, standardvecka
   server/
     db.ts             öppna/seeda/uppgradera databasen, läsa allt, allokeringar, projekt-CRUD
@@ -61,6 +62,7 @@ src/
     SidePanel.tsx     en konsults vecka: allokeringar per projekt, lägg till via projektlista
     Bench.tsx         bänkvy
     Projects.tsx      projektlista
+    Gantt.tsx         projekt på tidslinje (växlas med Lista; valet sparas i localStorage)
     ProjectDetail.tsx allokering utifrån projekt: konsult x vecka för ett projekt
     ProjectForm.tsx   skapa, redigera och ta bort projekt
 tests/
@@ -136,6 +138,20 @@ I koden hette projekt tidigare `Assignment` (uppdrag); schemaversion 1 bytte nam
 - Ordet "planerat" betyder alltså två saker i koden: `planned` = preliminärt (bekräftelse)
   och fasen `UPCOMING` = Planerat i UI. Använd orden *Preliminärt* respektive *Planerat* i UI-text.
 - Antal allokerade konsulter = antal olika konsulter med minst en allokering på projektet.
+
+### Gantt-vy
+
+- Projektfliken växlar mellan *Lista* och *Gantt*. Klick på stapel eller namn öppnar
+  samma redigeringspanel (`ProjectForm`) som *Redigera* i listan.
+- Tidsaxeln är 12 månader: antingen från innevarande månad (*12 månader framåt*) eller
+  jan–dec (*Kalenderår*). Månadernas bredd följer antal dagar. Innevarande månad och
+  dagens datum markeras.
+- Staplar räknas i hela dagar, start- och slutdag inräknade. Staplar som fortsätter
+  utanför axeln klipps och märks med ‹ eller ›. Projekt helt utanför axeln visas som text.
+- Bekräftat = fylld stapel, preliminärt = randig. Avslutade projekt är nedtonade.
+- Slutdatum är obligatoriskt i datamodellen, men `ganttBar` hanterar saknat slutdatum
+  genom att låta stapeln löpa till axelns slut (`openEnded`).
+- Ingen dagsnivå och inga beroenden mellan projekt.
 
 ### Beräkning per cell (konsult x vecka)
 
@@ -250,5 +266,6 @@ Ta bort filen (eller klicka "Återställ demodata") för att börja om.
   3. Beläggningsmatris med filter på roll/skill, sidopanel för att justera
      allokeringar, bänkvy (klart)
   4. Projekt som egen entitet med datum, projektflik och allokering per projekt (klart)
+  5. Gantt-vy i projektfliken (klart)
 - Ändras en domänregel: uppdatera denna fil, testerna och koden i samma ändring.
 - Skriv UI-texter på svenska.
