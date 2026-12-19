@@ -8,6 +8,7 @@ import type {
   ProjectInput,
   ProjectPhase,
 } from './types.ts';
+import { normalizeDependencies } from './dependencies.ts';
 import { compareWeeks, isValidDate, weekBounds, weekOfIsoDate, weeksBetween } from './week.ts';
 
 export const NAME_MAX = 100;
@@ -42,7 +43,9 @@ export function validateProject(input: Partial<Record<keyof ProjectInput, unknow
 /** Trimmar namn och gör tom beskrivning till null. Anropas efter validateProject. */
 export function normalizeProject(input: ProjectInput): ProjectInput {
   const description = input.description?.trim() ?? '';
-  return { ...input, name: input.name.trim(), description: description === '' ? null : description };
+  const normalized = { ...input, name: input.name.trim(), description: description === '' ? null : description };
+  if (input.depends_on) normalized.depends_on = normalizeDependencies(input.depends_on);
+  return normalized;
 }
 
 /** Planerat (inte startat), Pågående eller Avslutat, räknat från `today`. */

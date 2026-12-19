@@ -242,3 +242,39 @@ button.gantt-name:hover .name { text-decoration: underline; }
 .gantt-outside.after { right: 0; }
 .gantt-outside:hover { color: var(--text); text-decoration: underline; }
 .show-alloc { padding-left: 0; margin-top: 4px; }
+
+/* Beroenden i Gantt */
+.gantt { position: relative; }
+.gantt-links { position: absolute; top: 0; left: 0; z-index: 1; pointer-events: none; overflow: visible; }
+.gantt-links .link { fill: none; stroke: #8a93a3; stroke-width: 1.5; transition: opacity 0.1s; }
+.gantt-links .link.conflict { stroke: var(--over-fg); stroke-dasharray: 4 3; }
+.gantt-links .link.active { stroke: var(--text); stroke-width: 2.2; }
+.gantt-links .link.conflict.active { stroke: var(--over-fg); }
+.gantt-links .link.faded { opacity: 0.15; }
+.gantt-links .arrow-normal { fill: #8a93a3; }
+.gantt-links .arrow-conflict { fill: var(--over-fg); }
+.gantt-links .arrow-active { fill: var(--text); }
+.gantt-bar { z-index: 2; }
+.gantt-name { z-index: 3; }
+.gantt-bar.has-conflict { box-shadow: 0 0 0 2px var(--over-fg); }
+.gantt-name .dep-warn, .dep-warn { color: var(--over-fg); font-size: 12px; font-weight: 500; }
+.gantt.hovering .gantt-row:not(.hovered):not(.linked):not(.gantt-head) .gantt-bar,
+.gantt.hovering .gantt-row:not(.hovered):not(.linked):not(.gantt-head) .gantt-name { opacity: 0.35; }
+.gantt-row.hovered .gantt-track, .gantt-row.linked .gantt-track { background: #f8f9fd; }
+.gantt-row.hovered .gantt-name { background: #eef2fc; }
+.gantt-row.linked .gantt-name { background: #f4f7fe; }
+.gantt-wrap .toggle { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; margin-left: auto; }
+
+/* Beroenden i projektformuläret */
+.deps { border: 0; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 6px; }
+.deps legend { font-weight: 500; margin-bottom: 2px; padding: 0; }
+.deps .hint { margin: 0; }
+.deps select { padding: 6px 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); }
+.dep-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.dep-list li {
+  display: flex; align-items: flex-start; justify-content: space-between; gap: 8px;
+  padding: 6px 8px; border: 1px solid var(--border); border-radius: 6px; background: #fafaf8;
+}
+.dep-list li.conflict { border-color: var(--over-fg); background: var(--over-bg); }
+.dep-name { display: flex; flex-direction: column; gap: 2px; }
+.dep-list button.icon { font-size: 18px; }

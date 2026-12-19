@@ -9,7 +9,8 @@ och för att hitta överbeläggningar och ledig kapacitet.
 - Ingen frånvaro (semester, sjukdom, föräldraledighet).
 - Ingen fakturering, inga timpriser, ingen tidrapportering.
 - Inga fler entiteter än de tre nedan. Roll och skills är fält på konsulten,
-  inte egna tabeller.
+  inte egna tabeller. Projektets beroenden (`depends_on`) är ett fält på projektet;
+  tabellen `project_dependency` är bara lagringen av det fältet.
 - Ingen kalender på dagnivå. Minsta tidsenhet är en ISO-vecka.
 
 Fråga innan du lägger till något utanför detta.
@@ -49,7 +50,9 @@ src/
     week.ts           även datum: isValidDate, weekOfIsoDate, weekBounds, weeksBetween
     projects.ts       projekt: validateProject, projectPhase, isWeekInProject,
                       allocationsOutside, projectStats, projectAllocationView
-    gantt.ts          tidslinje: ganttAxis (månader), ganttBar (stapel i %), ganttDayPct
+    gantt.ts          tidslinje: ganttAxis (månader), ganttBar (stapel i %), ganttDayPct, ganttEdgePct
+    dependencies.ts   projektberoenden: dependencyError (själv, okända, cirklar), cycleVia,
+                      dependencyLinks, dependencyConflicts, linkedProjectIds
     filter.ts         filter på roll/skill, listor för UI, standardvecka
   server/
     db.ts             öppna/seeda/uppgradera databasen, läsa allt, allokeringar, projekt-CRUD
@@ -64,7 +67,7 @@ src/
     Projects.tsx      projektlista
     Gantt.tsx         projekt på tidslinje (växlas med Lista; valet sparas i localStorage)
     ProjectDetail.tsx allokering utifrån projekt: konsult x vecka för ett projekt
-    ProjectForm.tsx   skapa, redigera och ta bort projekt
+    ProjectForm.tsx   skapa, redigera och ta bort projekt, sektionen Beroenden
 tests/
   seed.test.ts        facit: seed-datan ska ge matrisen och bänkvyn i denna fil
   fixtures/           databas i schemaversion 0, för test av uppgraderingen
@@ -88,7 +91,7 @@ Se `db/schema.sql` och `src/domain/types.ts`.
 | Entitet | Fält | Regler |
 |---|---|---|
 | Consultant | id, name, role, skills, capacity_pct | `skills` är en JSON-array av strängar. `capacity_pct` 0–100 (t.ex. 80 för deltid). |
-| Project | id, name, status, start_date, end_date, description | `name` obligatoriskt, 1–100 tecken. `status` är `planned` (preliminärt) eller `confirmed` (bekräftat). Datum `YYYY-MM-DD`, båda obligatoriska, `end_date >= start_date`. `description` valfri, högst 2000 tecken. |
+| Project | id, name, status, start_date, end_date, description, depends_on | `name` obligatoriskt, 1–100 tecken. `status` är `planned` (preliminärt) eller `confirmed` (bekräftat). Datum `YYYY-MM-DD`, båda obligatoriska, `end_date >= start_date`. `description` valfri, högst 2000 tecken. `depends_on` är id:n på projekt som måste vara klara först (lagras i `project_dependency`), se Beroenden. |
 | Allocation | id, consultant_id, project_id, week, allocation_pct | `week` = `YYYY-WW`, måste ligga inom projektets period. `allocation_pct` 1–100. Unik per (konsult, projekt, vecka). |
 
 Begrepp: ett **projekt** är själva arbetet. En **allokering** är en konsults koppling
@@ -97,10 +100,12 @@ I koden hette projekt tidigare `Assignment` (uppdrag); schemaversion 1 bytte nam
 
 ### Schemaversion och uppgradering
 
-- `PRAGMA user_version` håller schemaversionen. Nuvarande: 1 (`SCHEMA_VERSION` i `db.ts`).
-- En befintlig databas uppgraderas automatiskt i `openDb` (`migrate`). Version 0 → 1:
-  `assignment` blir `project`. Start- och slutdatum sätts till måndagen i första och
-  söndagen i sista veckan med allokeringar (innevarande vecka om projektet saknar allokeringar).
+- `PRAGMA user_version` håller schemaversionen. Nuvarande: 2 (`SCHEMA_VERSION` i `db.ts`).
+- En befintlig databas uppgraderas automatiskt i `openDb` (`migrate`), ett steg i taget.
+  - Version 0 → 1: `assignment` blir `project`. Start- och slutdatum sätts till måndagen i
+    första och söndagen i sista veckan med allokeringar (innevarande vecka om projektet saknar
+    allokeringar). Steget skapar tabellerna enligt aktuell `schema.sql`.
+  - Version 1 → 2: tabellen `project_dependency` läggs till. Befintliga projekt får inga beroenden.
 - Ändras schemat igen: höj versionen, lägg till ett steg i `migrate` och ett test med en
   fixture i `tests/fixtures/`.
 
@@ -151,7 +156,25 @@ I koden hette projekt tidigare `Assignment` (uppdrag); schemaversion 1 bytte nam
 - Bekräftat = fylld stapel, preliminärt = randig. Avslutade projekt är nedtonade.
 - Slutdatum är obligatoriskt i datamodellen, men `ganttBar` hanterar saknat slutdatum
   genom att låta stapeln löpa till axelns slut (`openEnded`).
-- Ingen dagsnivå och inga beroenden mellan projekt.
+- Ingen dagsnivå.
+- Beroenden ritas som pilar i ett SVG-lager, från beroendets slut till det beroende
+  projektets start. Krock = röd streckad pil, röd ram och ⚠ på stapeln och en rad under namnet.
+  Pilar där båda ändarna ligger utanför axeln på samma sida ritas inte.
+- Hover på en rad framhäver projektet och dess direkta kopplingar och tonar ned resten.
+- Kryssrutan *Visa beroenden* döljer pilarna (sparas i localStorage). Varningarna syns ändå.
+
+### Beroenden (Finish-to-Start)
+
+- `depends_on` på ett projekt = projekt som måste vara klara innan det startar.
+- Saknas fältet i data eller i ett API-anrop räknas det som inga beroenden. Vid PUT
+  behålls de befintliga beroendena om fältet saknas; en tom lista tar bort alla.
+- Ett projekt kan inte bero på sig självt. Cirkulära beroenden (A → B → A, även genom
+  flera led) avvisas med 400 och kedjan i meddelandet. UI:t visar sådana projekt som
+  ej valbara.
+- **Krock** (`startsBeforeDone`): det beroende projektet startar samma dag som beroendets
+  slutdatum eller tidigare (`start_date <= end_date`). Krock är bara en varning och
+  stoppar inte sparandet.
+- Beroenden påverkar inte beläggningen. Tas ett projekt bort försvinner dess kopplingar.
 
 ### Beräkning per cell (konsult x vecka)
 
@@ -205,6 +228,9 @@ Alla allokeringar ligger inom sina projekts perioder (kontrolleras i `tests/seed
 | Integrationsnav | confirmed | 2027-01-04 – 2027-06-30 |
 | Intranät | confirmed | 2026-03-02 – 2026-10-30 (avslutat, inga allokeringar) |
 
+Beroenden: Kundportal 2.0 beror på Intranät (håller). Molnmigrering beror på
+Dataplattform och startar före dess slut (krock, syns som varning i Gantt).
+
 Förväntad status per cell. Använd som facit i tester av beräkningsmodulen.
 `.` = FREE, `F` = FULL, `R` = RISK, `O` = OVERBOOKED.
 
@@ -239,9 +265,9 @@ Medvetna konflikter:
 |---|---|---|
 | GET | `/api/data` | Alla konsulter, projekt och allokeringar. Klienten räknar matrisen själv. |
 | PUT | `/api/allocations` | Body `{consultant_id, project_id, week, allocation_pct}`. Skapar eller uppdaterar; `0` tar bort. Svarar med all data. 400 vid ogiltig indata eller vecka utanför projektet. |
-| POST | `/api/projects` | Body `{name, status, start_date, end_date, description}`. Svarar med all data och `id`. 400 med `fields` (fältfel) vid ogiltig indata. |
-| PUT | `/api/projects/:id` | Samma body. 400 om befintliga allokeringar hamnar utanför den nya perioden. 404 om projektet saknas. |
-| DELETE | `/api/projects/:id` | Tar bort projektet och dess allokeringar. 404 om det saknas. |
+| POST | `/api/projects` | Body `{name, status, start_date, end_date, description, depends_on?}`. Svarar med all data och `id`. 400 med `fields` (fältfel) vid ogiltig indata, eget projekt, okänt projekt eller cirkulärt beroende. |
+| PUT | `/api/projects/:id` | Samma body. Utan `depends_on` behålls beroendena. 400 om befintliga allokeringar hamnar utanför den nya perioden. 404 om projektet saknas. |
+| DELETE | `/api/projects/:id` | Tar bort projektet, dess allokeringar och kopplingar. 404 om det saknas. |
 | POST | `/api/reset` | Återställer databasen till seed-datan. |
 
 Databasen skapas och seedas automatiskt i `data/app.db` första gången servern startar.
@@ -267,5 +293,6 @@ Ta bort filen (eller klicka "Återställ demodata") för att börja om.
      allokeringar, bänkvy (klart)
   4. Projekt som egen entitet med datum, projektflik och allokering per projekt (klart)
   5. Gantt-vy i projektfliken (klart)
+  6. Projektberoenden (Finish-to-Start) i redigeringspanelen och Gantt-vyn
 - Ändras en domänregel: uppdatera denna fil, testerna och koden i samma ändring.
 - Skriv UI-texter på svenska.

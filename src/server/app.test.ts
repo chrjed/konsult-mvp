@@ -76,7 +76,9 @@ describe('API: projekt', () => {
     const res = await post({ ...body, name: '  Nytt  ' });
     expect(res.statusCode).toBe(200);
     const json = res.json();
-    expect(json.projects.find((p: any) => p.id === json.id)).toEqual({ id: json.id, ...body, name: 'Nytt', description: null });
+    expect(json.projects.find((p: any) => p.id === json.id)).toEqual({
+      id: json.id, ...body, name: 'Nytt', description: null, depends_on: [],
+    });
   });
 
   it('svarar 400 med fältfel', async () => {
@@ -111,5 +113,56 @@ describe('API: projekt', () => {
     expect((await update(999, body)).statusCode).toBe(404);
     expect((await del(999)).statusCode).toBe(404);
     expect((await del('abc')).statusCode).toBe(404);
+  });
+});
+
+describe('API: projektberoenden', () => {
+  const body = { name: 'Nytt', status: 'planned', start_date: '2027-08-02', end_date: '2027-08-31', description: '' };
+  const post = (b: object) => app.inject({ method: 'POST', url: '/api/projects', payload: b });
+  const update = (id: number, b: object) => app.inject({ method: 'PUT', url: `/api/projects/${id}`, payload: b });
+  const projectOf = (json: any, id: number) => json.projects.find((p: any) => p.id === id);
+  // Seed: Kundportal 2.0 (1) beror på Intranät (6), Molnmigrering (3) på Dataplattform (2).
+  const kundportal = { name: 'Kundportal 2.0', status: 'confirmed', start_date: '2026-11-02', end_date: '2027-06-30', description: '' };
+
+  it('seed-datan har beroenden', async () => {
+    const json = (await app.inject({ method: 'GET', url: '/api/data' })).json();
+    expect(projectOf(json, 1).depends_on).toEqual([6]);
+    expect(projectOf(json, 3).depends_on).toEqual([2]);
+    expect(projectOf(json, 4).depends_on).toEqual([]);
+  });
+
+  it('skapar med beroenden, tar bort dubbletter', async () => {
+    const json = (await post({ ...body, depends_on: [5, 1, 5] })).json();
+    expect(projectOf(json, json.id).depends_on).toEqual([1, 5]);
+  });
+
+  it('behåller beroendena om fältet saknas och ersätter dem annars', async () => {
+    let json = (await update(1, kundportal)).json();
+    expect(projectOf(json, 1).depends_on).toEqual([6]);
+    json = (await update(1, { ...kundportal, depends_on: [] })).json();
+    expect(projectOf(json, 1).depends_on).toEqual([]);
+  });
+
+  it('avvisar beroende på sig självt, okända projekt och cirklar', async () => {
+    let res = await update(1, { ...kundportal, depends_on: [1] });
+    expect(res.statusCode).toBe(400);
+    expect(res.json().fields.depends_on).toMatch(/sig självt/);
+    expect((await update(1, { ...kundportal, depends_on: [99] })).json().error).toMatch(/Okänt projekt/);
+    // Intranät (6) kan inte bero på Kundportal (1), som redan beror på Intranät.
+    res = await update(6, {
+      name: 'Intranät', status: 'confirmed', start_date: '2026-03-02', end_date: '2026-10-30', description: '', depends_on: [1],
+    });
+    expect(res.statusCode).toBe(400);
+    expect(res.json().error).toBe('Cirkulärt beroende: Intranät → Kundportal 2.0 → Intranät');
+  });
+
+  it('sparar trots datumkrock (bara en varning)', async () => {
+    const res = await update(1, { ...kundportal, depends_on: [6, 2] });
+    expect(res.statusCode).toBe(200);
+  });
+
+  it('tar bort kopplingar när ett projekt tas bort', async () => {
+    const json = (await app.inject({ method: 'DELETE', url: '/api/projects/6' })).json();
+    expect(projectOf(json, 1).depends_on).toEqual([]);
   });
 });

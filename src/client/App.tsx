@@ -289,6 +289,7 @@ export function App() {
       {panel?.kind === 'project' && (panel.projectId == null || editingProject) ? (
         <ProjectForm
           project={editingProject}
+          projects={data.projects}
           allocations={data.allocations}
           onSave={saveProject}
           onDelete={removeProject}

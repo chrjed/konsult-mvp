@@ -118,3 +118,12 @@ export function ganttDayPct(date: IsoDate, axis: GanttAxis): number | null {
   if (d < start || d > toDays(axis.end)) return null;
   return ((d - start + 0.5) / axis.totalDays) * 100;
 }
+
+/**
+ * Kant på en dag i procent av axeln, begränsad till 0–100.
+ * 'start' = dagens början (där en stapel börjar), 'end' = dagens slut (där den slutar).
+ */
+export function ganttEdgePct(date: IsoDate, axis: GanttAxis, edge: 'start' | 'end'): number {
+  const d = toDays(date) - toDays(axis.start) + (edge === 'end' ? 1 : 0);
+  return Math.min(100, Math.max(0, (d / axis.totalDays) * 100));
+}

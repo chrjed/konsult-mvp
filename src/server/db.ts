@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
+import { dependencyError } from '../domain/dependencies.ts';
 import {
   allocationsOutside,
   isWeekInProject,
@@ -18,7 +19,7 @@ const sqlFile = (name: string) =>
 
 export type Db = DatabaseSync;
 
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 2;
 
 /** Öppnar databasen. En ny databas (eller ':memory:') får schema och seed-data; en äldre uppgraderas. */
 export function openDb(path: string): Db {
@@ -39,14 +40,36 @@ export function reseed(db: Db): void {
 const tableExists = (db: Db, name: string) =>
   Boolean(db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(name));
 
+const userVersion = (db: Db) => Number((db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version);
+
+/** Uppgraderar en befintlig databas steg för steg till SCHEMA_VERSION. */
+export function migrate(db: Db, now: Date = new Date()): void {
+  if (userVersion(db) < 1 && tableExists(db, 'assignment')) migrateV0(db, now);
+  if (userVersion(db) < 2) migrateV1(db);
+}
+
+/**
+ * Version 1 → 2: projektberoenden (tabellen project_dependency). Befintliga projekt får inga beroenden.
+ */
+function migrateV1(db: Db): void {
+  db.exec(`BEGIN;
+           CREATE TABLE IF NOT EXISTS project_dependency (
+             project_id    INTEGER NOT NULL REFERENCES project(id) ON DELETE CASCADE,
+             depends_on_id INTEGER NOT NULL REFERENCES project(id) ON DELETE CASCADE,
+             PRIMARY KEY (project_id, depends_on_id),
+             CHECK (project_id <> depends_on_id)
+           );
+           PRAGMA user_version = 2;
+           COMMIT;`);
+}
+
 /**
  * Version 0 → 1: tabellen assignment (uppdrag) blir project med start- och slutdatum.
  * Datumen sätts till måndagen i första och söndagen i sista veckan med allokeringar.
  * Projekt utan allokeringar får innevarande vecka.
+ * Skapar tabellerna enligt nuvarande schema.sql, så databasen hamnar direkt på senaste versionen.
  */
-export function migrate(db: Db, now: Date = new Date()): void {
-  const version = Number((db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version);
-  if (version >= SCHEMA_VERSION || !tableExists(db, 'assignment')) return;
+function migrateV0(db: Db, now: Date): void {
 
   const old = db
     .prepare(
@@ -102,9 +125,17 @@ export function loadAll(db: Db): AllData {
       'skills'
     > & { skills: string })[]
   ).map((c) => ({ ...c, skills: JSON.parse(c.skills) as string[] }));
-  const projects = db
-    .prepare('SELECT id, name, status, start_date, end_date, description FROM project ORDER BY start_date, name')
-    .all() as unknown as Project[];
+  const deps = new Map<number, number[]>();
+  for (const row of db
+    .prepare('SELECT project_id, depends_on_id FROM project_dependency ORDER BY project_id, depends_on_id')
+    .all() as unknown as { project_id: number; depends_on_id: number }[]) {
+    deps.set(row.project_id, [...(deps.get(row.project_id) ?? []), row.depends_on_id]);
+  }
+  const projects = (
+    db
+      .prepare('SELECT id, name, status, start_date, end_date, description FROM project ORDER BY start_date, name')
+      .all() as unknown as Project[]
+  ).map((p) => ({ ...p, depends_on: deps.get(p.id) ?? [] }));
   return { consultants, projects, allocations: loadAllocations(db) };
 }
 
@@ -169,24 +200,50 @@ export function setAllocation(db: Db, input: AllocationInput): void {
 
 // --- Projekt ---
 
-function checkedInput(raw: unknown): ProjectInput {
+/** Validerar indata, inklusive beroenden (okända projekt, sig självt, cirklar). `id` null = nytt projekt. */
+function checkedInput(db: Db, id: number | null, raw: unknown): ProjectInput {
   const input = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
   const errors = validateProject(input);
   if (Object.keys(errors).length > 0) throw new ValidationError('Projektet har ogiltiga fält', errors);
+  const depError = dependencyError(id, input.depends_on, loadAll(db).projects);
+  if (depError) throw new ValidationError(depError, { depends_on: depError });
   return normalizeProject(input as unknown as ProjectInput);
 }
 
+/** Ersätter projektets beroenden. Anropas inte om fältet saknas, då behålls de befintliga. */
+function setDependencies(db: Db, id: number, dependsOn: readonly number[]): void {
+  db.prepare('DELETE FROM project_dependency WHERE project_id = ?').run(id);
+  const insert = db.prepare('INSERT INTO project_dependency (project_id, depends_on_id) VALUES (?, ?)');
+  for (const dep of dependsOn) insert.run(id, dep);
+}
+
+function inTransaction<T>(db: Db, fn: () => T): T {
+  db.exec('BEGIN');
+  try {
+    const result = fn();
+    db.exec('COMMIT');
+    return result;
+  } catch (e) {
+    db.exec('ROLLBACK');
+    throw e;
+  }
+}
+
 export function createProject(db: Db, raw: unknown): number {
-  const p = checkedInput(raw);
-  const result = db
-    .prepare('INSERT INTO project (name, status, start_date, end_date, description) VALUES (?, ?, ?, ?, ?)')
-    .run(p.name, p.status, p.start_date, p.end_date, p.description);
-  return Number(result.lastInsertRowid);
+  const p = checkedInput(db, null, raw);
+  return inTransaction(db, () => {
+    const result = db
+      .prepare('INSERT INTO project (name, status, start_date, end_date, description) VALUES (?, ?, ?, ?, ?)')
+      .run(p.name, p.status, p.start_date, p.end_date, p.description);
+    const id = Number(result.lastInsertRowid);
+    if (p.depends_on) setDependencies(db, id, p.depends_on);
+    return id;
+  });
 }
 
 export function updateProject(db: Db, id: number, raw: unknown): void {
   if (!getProject(db, id)) throw new NotFoundError(`Projektet finns inte`);
-  const p = checkedInput(raw);
+  const p = checkedInput(db, id, raw);
   const outside = allocationsOutside(id, p, loadAllocations(db));
   if (outside.length > 0) {
     const weeks = [...new Set(outside.map((a) => a.week))].sort();
@@ -196,14 +253,17 @@ export function updateProject(db: Db, id: number, raw: unknown): void {
       { end_date: 'Perioden täcker inte alla allokeringar' },
     );
   }
-  db.prepare('UPDATE project SET name = ?, status = ?, start_date = ?, end_date = ?, description = ? WHERE id = ?').run(
-    p.name,
-    p.status,
-    p.start_date,
-    p.end_date,
-    p.description,
-    id,
-  );
+  inTransaction(db, () => {
+    db.prepare('UPDATE project SET name = ?, status = ?, start_date = ?, end_date = ?, description = ? WHERE id = ?').run(
+      p.name,
+      p.status,
+      p.start_date,
+      p.end_date,
+      p.description,
+      id,
+    );
+    if (p.depends_on) setDependencies(db, id, p.depends_on);
+  });
 }
 
 /** Tar bort projektet och alla dess allokeringar. */

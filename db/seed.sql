@@ -1,7 +1,7 @@
 -- Seed-data för konsult-MVP. Genererad, 12 veckor: 2027-01 .. 2027-12.
 -- Kör efter schema.sql. Medvetna överbeläggningar beskrivs i CLAUDE.md.
 BEGIN;
-DELETE FROM allocation; DELETE FROM project; DELETE FROM consultant;
+DELETE FROM allocation; DELETE FROM project_dependency; DELETE FROM project; DELETE FROM consultant;
 
 INSERT INTO consultant (id, name, role, skills, capacity_pct) VALUES (1, 'Anna Lindqvist', 'Utvecklare', '["TypeScript", "React", "Node.js"]', 100);
 INSERT INTO consultant (id, name, role, skills, capacity_pct) VALUES (2, 'Erik Johansson', 'Utvecklare', '["Java", "Kotlin", "AWS"]', 100);
@@ -20,6 +20,9 @@ INSERT INTO project (id, name, status, start_date, end_date, description) VALUES
 INSERT INTO project (id, name, status, start_date, end_date, description) VALUES (4, 'Mobilapp-pilot', 'planned', '2027-01-04', '2027-04-30', NULL);
 INSERT INTO project (id, name, status, start_date, end_date, description) VALUES (5, 'Integrationsnav', 'confirmed', '2027-01-04', '2027-06-30', 'Central integrationsplattform mellan affärssystemen.');
 INSERT INTO project (id, name, status, start_date, end_date, description) VALUES (6, 'Intranät', 'confirmed', '2026-03-02', '2026-10-30', 'Nytt intranät. Avslutat, finns kvar som exempel.');
+
+INSERT INTO project_dependency (project_id, depends_on_id) VALUES (1, 6);
+INSERT INTO project_dependency (project_id, depends_on_id) VALUES (3, 2);
 
 -- konsult 1, projekt 1, v1-12, 80 %
 INSERT INTO allocation (id, consultant_id, project_id, week, allocation_pct) VALUES

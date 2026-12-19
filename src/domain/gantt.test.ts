@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addMonths, ganttAxis, ganttBar, ganttDayPct, monthOf } from './gantt.ts';
+import { addMonths, ganttAxis, ganttBar, ganttDayPct, ganttEdgePct, monthOf } from './gantt.ts';
 
 describe('addMonths / monthOf', () => {
   it('går över årsskiften åt båda hållen', () => {
@@ -66,5 +66,18 @@ describe('ganttDayPct', () => {
     expect(ganttDayPct('2027-01-01', axis)).toBeCloseTo((0.5 / 31) * 100);
     expect(ganttDayPct('2026-12-31', axis)).toBeNull();
     expect(ganttDayPct('2027-02-01', axis)).toBeNull();
+  });
+});
+
+describe('ganttEdgePct', () => {
+  const axis = ganttAxis('2027-01', 1); // 31 dagar
+  it('ger början respektive slut på dagen', () => {
+    expect(ganttEdgePct('2027-01-01', axis, 'start')).toBe(0);
+    expect(ganttEdgePct('2027-01-31', axis, 'end')).toBe(100);
+    expect(ganttEdgePct('2027-01-02', axis, 'start')).toBeCloseTo(100 / 31);
+  });
+  it('begränsas till axeln', () => {
+    expect(ganttEdgePct('2026-12-01', axis, 'end')).toBe(0);
+    expect(ganttEdgePct('2027-03-01', axis, 'start')).toBe(100);
   });
 });

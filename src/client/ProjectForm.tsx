@@ -1,11 +1,15 @@
 import { useEffect, useState } from 'react';
+import { cycleVia, dependencyConflicts, dependencyError } from '../domain/dependencies.ts';
 import { DESCRIPTION_MAX, NAME_MAX, type ProjectErrors, projectStats, validateProject } from '../domain/projects.ts';
 import type { Allocation, Project, ProjectInput } from '../domain/types.ts';
 import { ApiError } from './api.ts';
+import { formatDate } from './status.ts';
 
 interface Props {
   /** undefined = nytt projekt. */
   project?: Project;
+  /** Alla projekt, för att välja beroenden. */
+  projects: Project[];
   allocations: Allocation[];
   onSave: (input: ProjectInput) => Promise<void>;
   onDelete: () => Promise<void>;
@@ -14,10 +18,10 @@ interface Props {
   onShowAllocations?: () => void;
 }
 
-const empty: ProjectInput = { name: '', status: 'confirmed', start_date: '', end_date: '', description: '' };
+const empty: ProjectInput = { name: '', status: 'confirmed', start_date: '', end_date: '', description: '', depends_on: [] };
 
 /** Sidopanel för att skapa, redigera och ta bort ett projekt. */
-export function ProjectForm({ project, allocations, onSave, onDelete, onClose, onShowAllocations }: Props) {
+export function ProjectForm({ project, projects, allocations, onSave, onDelete, onClose, onShowAllocations }: Props) {
   const [form, setForm] = useState<ProjectInput>(empty);
   const [submitted, setSubmitted] = useState(false);
   const [serverErrors, setServerErrors] = useState<ProjectErrors>({});
@@ -25,13 +29,16 @@ export function ProjectForm({ project, allocations, onSave, onDelete, onClose, o
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    setForm(project ? { ...project, description: project.description ?? '' } : empty);
+    setForm(project ? { ...project, description: project.description ?? '', depends_on: project.depends_on ?? [] } : empty);
     setSubmitted(false);
     setServerErrors({});
     setMessage(null);
   }, [project]);
 
-  const clientErrors = validateProject(form);
+  const projectId = project?.id ?? null;
+  const dependsOn = form.depends_on ?? [];
+  const depError = dependencyError(projectId, dependsOn, projects);
+  const clientErrors: ProjectErrors = { ...validateProject(form), ...(depError ? { depends_on: depError } : {}) };
   const errors: ProjectErrors = submitted ? { ...serverErrors, ...clientErrors } : serverErrors;
   const set = <K extends keyof ProjectInput>(key: K, value: ProjectInput[K]) => {
     setForm((f) => ({ ...f, [key]: value }));
@@ -67,6 +74,17 @@ export function ProjectForm({ project, allocations, onSave, onDelete, onClose, o
       setBusy(false);
     }
   }
+
+  const byId = new Map(projects.map((p) => [p.id, p]));
+  const nameOf = (id: number) => byId.get(id)?.name ?? `Projekt ${id}`;
+  const conflicts = new Set(
+    form.start_date ? dependencyConflicts({ id: projectId ?? 0, name: form.name, start_date: form.start_date, end_date: form.end_date, depends_on: dependsOn }, projects).map((p) => p.id) : [],
+  );
+  const candidates = projects
+    .filter((p) => p.id !== projectId && !dependsOn.includes(p.id))
+    .map((p) => ({ project: p, cycle: cycleVia(projectId, p.id, projects) }))
+    .sort((a, b) => a.project.name.localeCompare(b.project.name, 'sv'));
+  const setDeps = (ids: number[]) => set('depends_on', ids);
 
   const field = (key: keyof ProjectInput) => ({
     'aria-invalid': Boolean(errors[key]),
@@ -126,6 +144,55 @@ export function ProjectForm({ project, allocations, onSave, onDelete, onClose, o
             <span className="hint">Inte bestämt än. Överbeläggning visas som Risk.</span>
           </label>
           {err('status')}
+        </fieldset>
+
+        <fieldset className="deps">
+          <legend>Beroenden</legend>
+          <p className="hint">Projekt som måste vara klara innan detta projekt startar.</p>
+          {dependsOn.length > 0 ? (
+            <ul className="dep-list">
+              {dependsOn.map((id) => {
+                const dep = byId.get(id);
+                return (
+                  <li key={id} className={conflicts.has(id) ? 'conflict' : undefined}>
+                    <span className="dep-name">
+                      {nameOf(id)}
+                      {dep ? <span className="hint"> slutar {formatDate(dep.end_date)}</span> : null}
+                      {conflicts.has(id) ? (
+                        <span className="dep-warn">⚠ Startdatumet ligger före att {nameOf(id)} är klart</span>
+                      ) : null}
+                    </span>
+                    <button
+                      type="button"
+                      className="icon"
+                      onClick={() => setDeps(dependsOn.filter((d) => d !== id))}
+                      aria-label={`Ta bort beroendet på ${nameOf(id)}`}
+                      title="Ta bort beroendet"
+                    >
+                      ×
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          ) : null}
+          {candidates.length > 0 ? (
+            <select
+              value=""
+              aria-label="Lägg till beroende"
+              onChange={(e) => e.target.value && setDeps([...dependsOn, Number(e.target.value)])}
+              {...field('depends_on')}
+            >
+              <option value="">+ Lägg till beroende…</option>
+              {candidates.map(({ project: p, cycle }) => (
+                <option key={p.id} value={p.id} disabled={cycle != null}>
+                  {p.name}
+                  {cycle ? ` (cirkulärt: ${cycle.map(nameOf).join(' → ')})` : ` (slutar ${formatDate(p.end_date)})`}
+                </option>
+              ))}
+            </select>
+          ) : null}
+          {depError ? <span id="err-depends_on" className="field-error">{depError}</span> : err('depends_on')}
         </fieldset>
 
         <label>
