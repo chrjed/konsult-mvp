@@ -54,13 +54,15 @@ src/
     dependencies.ts   projektberoenden: dependencyError (själv, okända, cirklar), cycleVia,
                       dependencyLinks, dependencyConflicts, linkedProjectIds
     filter.ts         filter på roll/skill, listor för UI, standardvecka
+    consultants.ts    konsulter: validateConsultant, normalizeConsultant, parseSkills,
+                      consultantStats, weeksOverCapacity
   server/
-    db.ts             öppna/seeda/uppgradera databasen, läsa allt, allokeringar, projekt-CRUD
+    db.ts             öppna/seeda/uppgradera databasen, läsa allt, allokeringar, projekt- och konsult-CRUD
     app.ts            Fastify-rutter (se API nedan)
     static.ts         serverar dist/ (den byggda klienten)
     index.ts          startar servern på port 3001, med klienten om dist/ finns
   client/             React + Vite (port 5173, proxar /api/ till 3001)
-    App.tsx           flikar (Beläggning, Bänk, Projekt), filter, veckonavigering, state
+    App.tsx           flikar (Beläggning, Bänk, Projekt, Konsulter), filter, veckonavigering, state
     Matrix.tsx        beläggningsmatris konsult x vecka
     SidePanel.tsx     en konsults vecka: allokeringar per projekt, lägg till via projektlista
     Bench.tsx         bänkvy
@@ -68,6 +70,8 @@ src/
     Gantt.tsx         projekt på tidslinje (växlas med Lista; valet sparas i localStorage)
     ProjectDetail.tsx allokering utifrån projekt: konsult x vecka för ett projekt
     ProjectForm.tsx   skapa, redigera och ta bort projekt, sektionen Beroenden
+    Consultants.tsx   konsultlista med tillgänglig tid
+    ConsultantForm.tsx skapa, redigera och ta bort konsult (även via namnet i matrisen)
 tests/
   seed.test.ts        facit: seed-datan ska ge matrisen och bänkvyn i denna fil
   fixtures/           databas i schemaversion 0, för test av uppgraderingen
@@ -90,7 +94,7 @@ Se `db/schema.sql` och `src/domain/types.ts`.
 
 | Entitet | Fält | Regler |
 |---|---|---|
-| Consultant | id, name, role, skills, capacity_pct | `skills` är en JSON-array av strängar. `capacity_pct` 0–100 (t.ex. 80 för deltid). |
+| Consultant | id, name, role, skills, capacity_pct | `name` och `role` obligatoriska, 1–100 tecken. `skills` är en JSON-array av strängar (valfri, trimmas, dubbletter tas bort skiftlägesokänsligt, högst 30 st à 50 tecken). `capacity_pct` heltal 0–100 (t.ex. 80 för deltid), visas i UI som *Tillgänglig tid*. |
 | Project | id, name, status, start_date, end_date, description, depends_on | `name` obligatoriskt, 1–100 tecken. `status` är `planned` (preliminärt) eller `confirmed` (bekräftat). Datum `YYYY-MM-DD`, båda obligatoriska, `end_date >= start_date`. `description` valfri, högst 2000 tecken. `depends_on` är id:n på projekt som måste vara klara först (lagras i `project_dependency`), se Beroenden. |
 | Allocation | id, consultant_id, project_id, week, allocation_pct | `week` = `YYYY-WW`, måste ligga inom projektets period. `allocation_pct` 1–100. Unik per (konsult, projekt, vecka). |
 
@@ -175,6 +179,15 @@ I koden hette projekt tidigare `Assignment` (uppdrag); schemaversion 1 bytte nam
   slutdatum eller tidigare (`start_date <= end_date`). Krock är bara en varning och
   stoppar inte sparandet.
 - Beroenden påverkar inte beläggningen. Tas ett projekt bort försvinner dess kopplingar.
+
+### Konsulter
+
+- Konsulter skapas, ändras och tas bort i fliken *Konsulter*, eller via namnet i beläggningsmatrisen.
+- *Tillgänglig tid* = `capacity_pct`, andel av en heltidsvecka som kan beläggas. Den gäller alla veckor
+  (ingen kapacitet per vecka, ingen frånvaro).
+- Sänks kapaciteten ligger allokeringarna kvar. Formuläret varnar för veckor som blir överbelagda
+  (`weeksOverCapacity`), men sparandet stoppas inte; matrisen visar konflikten.
+- Tas en konsult bort försvinner dess allokeringar (`ON DELETE CASCADE`). UI:t frågar först och anger antalet.
 
 ### Beräkning per cell (konsult x vecka)
 
@@ -268,6 +281,9 @@ Medvetna konflikter:
 | POST | `/api/projects` | Body `{name, status, start_date, end_date, description, depends_on?}`. Svarar med all data och `id`. 400 med `fields` (fältfel) vid ogiltig indata, eget projekt, okänt projekt eller cirkulärt beroende. |
 | PUT | `/api/projects/:id` | Samma body. Utan `depends_on` behålls beroendena. 400 om befintliga allokeringar hamnar utanför den nya perioden. 404 om projektet saknas. |
 | DELETE | `/api/projects/:id` | Tar bort projektet, dess allokeringar och kopplingar. 404 om det saknas. |
+| POST | `/api/consultants` | Body `{name, role, skills?, capacity_pct}`. Svarar med all data och `id`. 400 med `fields` vid ogiltig indata. |
+| PUT | `/api/consultants/:id` | Samma body. Allokeringarna behålls. 404 om konsulten saknas. |
+| DELETE | `/api/consultants/:id` | Tar bort konsulten och dess allokeringar. 404 om den saknas. |
 | POST | `/api/reset` | Återställer databasen till seed-datan. |
 
 Databasen skapas och seedas automatiskt i `data/app.db` första gången servern startar.
@@ -293,6 +309,7 @@ Ta bort filen (eller klicka "Återställ demodata") för att börja om.
      allokeringar, bänkvy (klart)
   4. Projekt som egen entitet med datum, projektflik och allokering per projekt (klart)
   5. Gantt-vy i projektfliken (klart)
-  6. Projektberoenden (Finish-to-Start) i redigeringspanelen och Gantt-vyn
+  6. Projektberoenden (Finish-to-Start) i redigeringspanelen och Gantt-vyn (klart)
+  7. Lägga till, ändra och ta bort konsulter med tillgänglig tid
 - Ändras en domänregel: uppdatera denna fil, testerna och koden i samma ändring.
 - Skriv UI-texter på svenska.

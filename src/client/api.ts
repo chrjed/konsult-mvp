@@ -1,5 +1,4 @@
-import type { ProjectErrors } from '../domain/projects.ts';
-import type { Allocation, Consultant, Project, ProjectInput } from '../domain/types.ts';
+import type { Allocation, Consultant, ConsultantInput, Project, ProjectInput } from '../domain/types.ts';
 
 export interface AllData {
   consultants: Consultant[];
@@ -8,8 +7,9 @@ export interface AllData {
 }
 
 export class ApiError extends Error {
-  readonly fields?: ProjectErrors;
-  constructor(message: string, fields?: ProjectErrors) {
+  /** Fältfel per fältnamn, om servern skickade sådana. */
+  readonly fields?: Record<string, string>;
+  constructor(message: string, fields?: Record<string, string>) {
     super(message);
     this.fields = fields;
   }
@@ -38,3 +38,8 @@ export const setAllocation = (input: {
 export const createProject = (input: ProjectInput) => call<AllData & { id: number }>('POST', '/api/projects', input);
 export const updateProject = (id: number, input: ProjectInput) => call('PUT', `/api/projects/${id}`, input);
 export const deleteProject = (id: number) => call('DELETE', `/api/projects/${id}`);
+
+export const createConsultant = (input: ConsultantInput) =>
+  call<AllData & { id: number }>('POST', '/api/consultants', input);
+export const updateConsultant = (id: number, input: ConsultantInput) => call('PUT', `/api/consultants/${id}`, input);
+export const deleteConsultant = (id: number) => call('DELETE', `/api/consultants/${id}`);

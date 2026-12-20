@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
+import { type ConsultantErrors, normalizeConsultant, validateConsultant } from '../domain/consultants.ts';
 import { dependencyError } from '../domain/dependencies.ts';
 import {
   allocationsOutside,
@@ -11,7 +12,7 @@ import {
   type ProjectErrors,
   validateProject,
 } from '../domain/projects.ts';
-import type { Allocation, Consultant, Project, ProjectInput } from '../domain/types.ts';
+import type { Allocation, Consultant, ConsultantInput, Project, ProjectInput } from '../domain/types.ts';
 import { isValidWeek, weekBounds, weekOfDate } from '../domain/week.ts';
 
 const sqlFile = (name: string) =>
@@ -140,8 +141,8 @@ export function loadAll(db: Db): AllData {
 }
 
 export class ValidationError extends Error {
-  readonly fields?: ProjectErrors;
-  constructor(message: string, fields?: ProjectErrors) {
+  readonly fields?: ProjectErrors | ConsultantErrors;
+  constructor(message: string, fields?: ProjectErrors | ConsultantErrors) {
     super(message);
     this.fields = fields;
   }
@@ -270,4 +271,40 @@ export function updateProject(db: Db, id: number, raw: unknown): void {
 export function deleteProject(db: Db, id: number): void {
   const result = db.prepare('DELETE FROM project WHERE id = ?').run(id);
   if (result.changes === 0) throw new NotFoundError('Projektet finns inte');
+}
+
+// --- Konsulter ---
+
+function checkedConsultant(raw: unknown): ConsultantInput {
+  const input = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  const errors = validateConsultant(input);
+  if (Object.keys(errors).length > 0) throw new ValidationError('Konsulten har ogiltiga fält', errors);
+  return normalizeConsultant(input as unknown as ConsultantInput);
+}
+
+export function createConsultant(db: Db, raw: unknown): number {
+  const c = checkedConsultant(raw);
+  const result = db
+    .prepare('INSERT INTO consultant (name, role, skills, capacity_pct) VALUES (?, ?, ?, ?)')
+    .run(c.name, c.role, JSON.stringify(c.skills ?? []), c.capacity_pct);
+  return Number(result.lastInsertRowid);
+}
+
+/** Ändrar konsulten. Allokeringarna ligger kvar även om kapaciteten sänks; matrisen visar då överbeläggning. */
+export function updateConsultant(db: Db, id: number, raw: unknown): void {
+  if (!db.prepare('SELECT 1 FROM consultant WHERE id = ?').get(id)) throw new NotFoundError('Konsulten finns inte');
+  const c = checkedConsultant(raw);
+  db.prepare('UPDATE consultant SET name = ?, role = ?, skills = ?, capacity_pct = ? WHERE id = ?').run(
+    c.name,
+    c.role,
+    JSON.stringify(c.skills ?? []),
+    c.capacity_pct,
+    id,
+  );
+}
+
+/** Tar bort konsulten och alla dess allokeringar. */
+export function deleteConsultant(db: Db, id: number): void {
+  const result = db.prepare('DELETE FROM consultant WHERE id = ?').run(id);
+  if (result.changes === 0) throw new NotFoundError('Konsulten finns inte');
 }

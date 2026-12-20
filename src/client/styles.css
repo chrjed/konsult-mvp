@@ -278,3 +278,13 @@ button.gantt-name:hover .name { text-decoration: underline; }
 .dep-list li.conflict { border-color: var(--over-fg); background: var(--over-bg); }
 .dep-name { display: flex; flex-direction: column; gap: 2px; }
 .dep-list button.icon { font-size: 18px; }
+
+/* Konsulter */
+.capacity-row { display: flex; align-items: center; gap: 10px; }
+.capacity-row input[type='range'] { flex: 1; padding: 0 !important; border: 0 !important; }
+.skill-suggestions { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; margin-top: -6px; }
+.skill-suggestions .hint { margin-right: 4px; }
+button.chip-add { border: 1px dashed var(--border); background: var(--surface); cursor: pointer; color: var(--muted); }
+button.chip-add:hover { color: inherit; border-style: solid; }
+.capacity-bar { display: inline-block; width: 60px; height: 6px; background: #ecece8; border-radius: 3px; margin-right: 8px; vertical-align: middle; overflow: hidden; }
+.capacity-bar i { display: block; height: 100%; background: var(--accent); }

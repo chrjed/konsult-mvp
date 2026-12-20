@@ -166,3 +166,58 @@ describe('API: projektberoenden', () => {
     expect(projectOf(json, 1).depends_on).toEqual([]);
   });
 });
+
+describe('API: konsulter', () => {
+  const body = { name: '  Kim Lund ', role: 'Utvecklare', skills: [' React', 'react', '', 'Go'], capacity_pct: 50 };
+
+  it('skapar en konsult och städar indata', async () => {
+    const res = await app.inject({ method: 'POST', url: '/api/consultants', payload: body });
+    expect(res.statusCode).toBe(200);
+    const json = res.json();
+    const kim = json.consultants.find((c: any) => c.id === json.id);
+    expect(kim).toEqual({ id: json.id, name: 'Kim Lund', role: 'Utvecklare', skills: ['React', 'Go'], capacity_pct: 50 });
+    expect(json.consultants).toHaveLength(11);
+  });
+
+  it('ändrar tillgänglig tid och behåller allokeringarna', async () => {
+    const res = await app.inject({
+      method: 'PUT',
+      url: '/api/consultants/1',
+      payload: { name: 'Anna Lindqvist', role: 'Utvecklare', skills: [], capacity_pct: 40 },
+    });
+    expect(res.statusCode).toBe(200);
+    const json = res.json();
+    expect(json.consultants.find((c: any) => c.id === 1).capacity_pct).toBe(40);
+    expect(json.allocations).toHaveLength(140);
+  });
+
+  it('tar bort en konsult med dess allokeringar', async () => {
+    const before = (await app.inject({ method: 'GET', url: '/api/data' })).json();
+    const own = before.allocations.filter((a: any) => a.consultant_id === 1).length;
+    expect(own).toBeGreaterThan(0);
+    const res = await app.inject({ method: 'DELETE', url: '/api/consultants/1' });
+    expect(res.statusCode).toBe(200);
+    const json = res.json();
+    expect(json.consultants.find((c: any) => c.id === 1)).toBeUndefined();
+    expect(json.allocations).toHaveLength(140 - own);
+  });
+
+  it.each([
+    [{ ...body, name: ' ' }, 'name'],
+    [{ ...body, role: '' }, 'role'],
+    [{ ...body, capacity_pct: 101 }, 'capacity_pct'],
+    [{ ...body, capacity_pct: 12.5 }, 'capacity_pct'],
+    [{ ...body, capacity_pct: undefined }, 'capacity_pct'],
+    [{ ...body, skills: 'React' }, 'skills'],
+  ])('avvisar ogiltig indata %#', async (payload, field) => {
+    const res = await app.inject({ method: 'POST', url: '/api/consultants', payload });
+    expect(res.statusCode).toBe(400);
+    expect(res.json().fields[field]).toBeTruthy();
+  });
+
+  it('svarar 404 för okänd konsult', async () => {
+    expect((await app.inject({ method: 'PUT', url: '/api/consultants/99', payload: body })).statusCode).toBe(404);
+    expect((await app.inject({ method: 'DELETE', url: '/api/consultants/99' })).statusCode).toBe(404);
+    expect((await app.inject({ method: 'DELETE', url: '/api/consultants/x' })).statusCode).toBe(404);
+  });
+});

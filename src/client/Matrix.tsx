@@ -8,9 +8,11 @@ interface Props {
   currentWeek: IsoWeek;
   selected: { consultantId: number; week: IsoWeek } | null;
   onSelect: (consultantId: number, week: IsoWeek) => void;
+  /** Klick på namnet öppnar konsultformuläret. */
+  onEditConsultant?: (consultantId: number) => void;
 }
 
-export function Matrix({ rows, weeks, currentWeek, selected, onSelect }: Props) {
+export function Matrix({ rows, weeks, currentWeek, selected, onSelect, onEditConsultant }: Props) {
   if (rows.length === 0) return <p className="empty">Inga konsulter matchar filtret.</p>;
   return (
     <div className="matrix-wrap">
@@ -30,7 +32,18 @@ export function Matrix({ rows, weeks, currentWeek, selected, onSelect }: Props) 
           {rows.map(({ consultant, cells }) => (
             <tr key={consultant.id}>
               <th className="name-col" scope="row">
-                <div className="name">{consultant.name}</div>
+                {onEditConsultant ? (
+                  <button
+                    type="button"
+                    className="link-plain name"
+                    onClick={() => onEditConsultant(consultant.id)}
+                    title="Redigera konsult och tillgänglig tid"
+                  >
+                    {consultant.name}
+                  </button>
+                ) : (
+                  <div className="name">{consultant.name}</div>
+                )}
                 <div className="meta">
                   {consultant.role}
                   {consultant.capacity_pct !== 100 ? ` · ${consultant.capacity_pct} %` : ''}
