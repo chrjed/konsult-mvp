@@ -1,18 +1,23 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { benchList, buildMatrix } from '../domain/capacity.ts';
 import { defaultStartWeek, filterConsultants, listRoles, listSkills } from '../domain/filter.ts';
-import type { IsoWeek, ProjectInput } from '../domain/types.ts';
+import type { ConsultantInput, IsoWeek, ProjectInput } from '../domain/types.ts';
 import { addWeeks, localIsoDate, weekOfDate, weekRange } from '../domain/week.ts';
 import {
   type AllData,
+  createConsultant,
   createProject,
+  deleteConsultant,
   deleteProject,
   fetchData,
   resetData,
   setAllocation,
+  updateConsultant,
   updateProject,
 } from './api.ts';
 import { Bench } from './Bench.tsx';
+import { ConsultantForm } from './ConsultantForm.tsx';
+import { Consultants } from './Consultants.tsx';
 import { Gantt } from './Gantt.tsx';
 import { Matrix } from './Matrix.tsx';
 import { ProjectDetail } from './ProjectDetail.tsx';
@@ -24,16 +29,17 @@ import { STATUS_HELP, STATUS_LABEL, STATUS_ORDER } from './status.ts';
 const MATRIX_WEEKS = 12;
 const BENCH_WEEKS = 4;
 
-type Tab = 'matrix' | 'bench' | 'projects';
+type Tab = 'matrix' | 'bench' | 'projects' | 'consultants';
 type ProjectView = 'list' | 'gantt';
 
 const VIEW_KEY = 'konsult-mvp.projektvy';
 const savedView = (): ProjectView => (localStorage.getItem(VIEW_KEY) === 'gantt' ? 'gantt' : 'list');
 
-/** Högst en sidopanel åt gången: en konsults vecka, eller ett projektformulär. */
+/** Högst en sidopanel åt gången: en konsults vecka, ett projektformulär eller ett konsultformulär. */
 type Panel =
   | { kind: 'cell'; consultantId: number; week: IsoWeek }
   | { kind: 'project'; projectId: number | null }
+  | { kind: 'consultant'; consultantId: number | null }
   | null;
 
 export function App() {
@@ -133,6 +139,25 @@ export function App() {
     setPanel(null);
   }
 
+  const editingConsultant = panel?.kind === 'consultant' && panel.consultantId != null
+    ? data?.consultants.find((c) => c.id === panel.consultantId)
+    : undefined;
+
+  async function saveConsultant(input: ConsultantInput) {
+    if (panel?.kind !== 'consultant') return;
+    if (panel.consultantId == null) setData(await createConsultant(input));
+    else setData(await updateConsultant(panel.consultantId, input));
+    setPanel(null);
+  }
+
+  async function removeConsultant() {
+    if (panel?.kind !== 'consultant' || panel.consultantId == null) return;
+    setData(await deleteConsultant(panel.consultantId));
+    setPanel(null);
+  }
+
+  const editConsultant = (consultantId: number) => setPanel({ kind: 'consultant', consultantId });
+
   function showProject(projectId: number) {
     setTab('projects');
     setOpenProjectId(projectId);
@@ -167,11 +192,18 @@ export function App() {
           >
             Projekt
           </button>
+          <button
+            type="button"
+            className={tab === 'consultants' ? 'active' : undefined}
+            onClick={() => setTab('consultants')}
+          >
+            Konsulter
+          </button>
         </nav>
         <button type="button" className="link" onClick={reset}>Återställ demodata</button>
       </header>
 
-      {tab !== 'projects' ? (
+      {tab === 'matrix' || tab === 'bench' ? (
       <div className="toolbar">
         <label>
           Roll
@@ -222,11 +254,27 @@ export function App() {
               currentWeek={currentWeek}
               selected={selected}
               onSelect={(consultantId, week) => setSelected({ consultantId, week })}
+              onEditConsultant={editConsultant}
             />
-            <p className="hint">Siffran är total beläggning i procent. Klicka på en cell för att justera.</p>
+            <p className="hint">
+              Siffran är total beläggning i procent. Klicka på en cell för att justera, eller på ett namn för att
+              ändra konsultens tillgänglig tid.
+            </p>
           </>
         ) : tab === 'bench' ? (
           <Bench entries={bench} weeks={benchWeeks} onSelect={(consultantId, week) => setSelected({ consultantId, week })} />
+        ) : tab === 'consultants' ? (
+          <>
+            <div className="section-head">
+              <p className="bench-intro">
+                Tillgänglig tid är hur stor del av en heltidsvecka konsulten kan beläggas. Beläggningen räknas mot den.
+              </p>
+              <button type="button" className="primary-btn" onClick={() => setPanel({ kind: 'consultant', consultantId: null })}>
+                + Ny konsult
+              </button>
+            </div>
+            <Consultants consultants={data.consultants} allocations={data.allocations} onEdit={editConsultant} />
+          </>
         ) : openProject ? (
           <ProjectDetail
             key={openProject.id}
@@ -283,6 +331,18 @@ export function App() {
           onClose={() => setSelected(null)}
           onStep={(d) => setSelected({ consultantId: selected.consultantId, week: addWeeks(selected.week, d) })}
           onOpenProject={showProject}
+        />
+      ) : null}
+
+      {panel?.kind === 'consultant' && (panel.consultantId == null || editingConsultant) ? (
+        <ConsultantForm
+          consultant={editingConsultant}
+          consultants={data.consultants}
+          projects={data.projects}
+          allocations={data.allocations}
+          onSave={saveConsultant}
+          onDelete={removeConsultant}
+          onClose={() => setPanel(null)}
         />
       ) : null}
 

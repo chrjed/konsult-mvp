@@ -26,6 +26,9 @@ export interface Consultant {
   capacity_pct: number;
 }
 
+/** Indata för att skapa eller ändra en konsult. Saknas skills räknas det som en tom lista. */
+export type ConsultantInput = Omit<Consultant, 'id' | 'skills'> & { skills?: string[] };
+
 export interface Project {
   id: number;
   name: string;
