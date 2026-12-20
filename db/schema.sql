@@ -1,6 +1,6 @@
 -- Konsult-MVP: datamodell (SQLite)
--- Tre entiteter: consultant, project, allocation.
--- Schemaversion: 1 (PRAGMA user_version). Uppgradering från version 0 sker i src/server/db.ts.
+-- Tre entiteter: consultant, project, allocation. project_dependency är projektets lista med beroenden.
+-- Schemaversion: 2 (PRAGMA user_version). Uppgradering från äldre versioner sker i src/server/db.ts.
 -- Kör med: PRAGMA foreign_keys = ON;
 
 PRAGMA foreign_keys = ON;
@@ -40,8 +40,17 @@ CREATE TABLE IF NOT EXISTS allocation (
   UNIQUE (consultant_id, project_id, week)
 );
 
+-- Projektets fält depends_on: projekt som måste vara klara innan projektet startar (Finish-to-Start).
+-- Cirkulära beroenden avvisas i src/server/db.ts. Tas ett projekt bort försvinner dess kopplingar.
+CREATE TABLE IF NOT EXISTS project_dependency (
+  project_id    INTEGER NOT NULL REFERENCES project(id) ON DELETE CASCADE,
+  depends_on_id INTEGER NOT NULL REFERENCES project(id) ON DELETE CASCADE,
+  PRIMARY KEY (project_id, depends_on_id),
+  CHECK (project_id <> depends_on_id)
+);
+
 CREATE INDEX IF NOT EXISTS idx_allocation_week ON allocation(week);
 CREATE INDEX IF NOT EXISTS idx_allocation_consultant_week ON allocation(consultant_id, week);
 CREATE INDEX IF NOT EXISTS idx_allocation_project ON allocation(project_id);
 
-PRAGMA user_version = 1;
+PRAGMA user_version = 2;

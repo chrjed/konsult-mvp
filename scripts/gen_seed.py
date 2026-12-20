@@ -21,6 +21,11 @@ projects = [
  (5,"Integrationsnav","confirmed","2027-01-04","2027-06-30","Central integrationsplattform mellan affärssystemen."),
  (6,"Intranät","confirmed","2026-03-02","2026-10-30","Nytt intranät. Avslutat, finns kvar som exempel."),
 ]
+# (projekt, beror på projekt): Finish-to-Start
+dependencies = [
+ (1,6),  # Kundportal 2.0 startar efter att Intranät är klart: håller
+ (3,2),  # Molnmigrering väntar på Dataplattform men startar före dess slut: krock (varning i Gantt)
+]
 # (konsult, projekt, från vecka, till vecka, pct)  veckor = 2027-WW
 ranges = [
  (1,1,1,12,80),   # Anna: Kundportal hela perioden
@@ -48,7 +53,7 @@ ranges = [
 ]
 out = ["-- Seed-data för konsult-MVP. Genererad, 12 veckor: 2027-01 .. 2027-12.",
        "-- Kör efter schema.sql. Medvetna överbeläggningar beskrivs i CLAUDE.md.",
-       "BEGIN;", "DELETE FROM allocation; DELETE FROM project; DELETE FROM consultant;", ""]
+       "BEGIN;", "DELETE FROM allocation; DELETE FROM project_dependency; DELETE FROM project; DELETE FROM consultant;", ""]
 q=lambda s:"'"+s.replace("'","''")+"'"
 for c in consultants:
     out.append(f"INSERT INTO consultant (id, name, role, skills, capacity_pct) VALUES ({c[0]}, {q(c[1])}, {q(c[2])}, {q(json.dumps(c[3],ensure_ascii=False))}, {c[4]});")
@@ -56,6 +61,9 @@ out.append("")
 for p in projects:
     desc = q(p[5]) if p[5] else "NULL"
     out.append(f"INSERT INTO project (id, name, status, start_date, end_date, description) VALUES ({p[0]}, {q(p[1])}, {q(p[2])}, '{p[3]}', '{p[4]}', {desc});")
+out.append("")
+for p,d in dependencies:
+    out.append(f"INSERT INTO project_dependency (project_id, depends_on_id) VALUES ({p}, {d});")
 out.append("")
 i=1
 seen=set()

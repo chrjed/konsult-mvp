@@ -34,6 +34,11 @@ export interface Project {
   /** Inte före start_date. */
   end_date: IsoDate;
   description: string | null;
+  /**
+   * Projekt som måste vara klara innan detta startar (Finish-to-Start).
+   * Saknas fältet (äldre data eller anrop) räknas det som inga beroenden.
+   */
+  depends_on?: number[];
 }
 
 /** Indata för att skapa eller ändra ett projekt. */
